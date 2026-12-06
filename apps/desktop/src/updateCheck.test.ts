@@ -146,13 +146,15 @@ describe("the committed metadata.json", () => {
   const file = path.resolve(__dirname, "../../../metadata.json");
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8")) as { version: string };
   const meta = parseUpdateMetadata(fs.readFileSync(file, "utf8"));
-  it("parses, matches the app version and has a build for every shipped platform", () => {
+  // The file is regenerated only after a release is published (pnpm release:metadata), so a version bump commit
+  // legitimately carries the previous release's metadata: it may lag the app version but must never be ahead of it.
+  it("parses, is not ahead of the app, and has a build for every shipped platform", () => {
     expect(meta).toBeDefined();
-    expect(meta!.version).toBe(pkg.version);
+    expect(compareVersions(meta!.version, pkg.version)).toBeLessThanOrEqual(0);
     expect(Object.keys(meta!.downloads).sort()).toEqual(["linux-arm64", "linux-x64", "win32-x64"]);
-    for (const entry of Object.values(meta!.downloads)) expect(entry.installer.url).toContain(`/download/${pkg.version}/`);
+    for (const entry of Object.values(meta!.downloads)) expect(entry.installer.url).toContain(`/download/${meta!.version}/`);
   });
   it("makes no banner for the version it describes", () => {
-    expect(updateFor(meta!, ctx({ current: pkg.version }))).toBeUndefined();
+    expect(updateFor(meta!, ctx({ current: meta!.version }))).toBeUndefined();
   });
 });
