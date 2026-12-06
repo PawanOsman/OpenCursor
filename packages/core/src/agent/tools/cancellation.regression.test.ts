@@ -32,12 +32,16 @@ describe("production cancellation boundaries", () => {
       });
       const closed = new Promise<void>(resolve => proc.once("close", () => resolve()));
       killShellProcess(proc); await closed;
-      // Linux may briefly retain a zombie until its new parent reaps it.
+      // SIGKILL is delivered asynchronously, so the child can still be exiting when the shell's close event fires on a loaded
+      // runner; Linux may also retain a zombie until its new parent reaps it. Wait for it to be gone or a zombie.
       const fs = await import("fs");
-      let active = false;
-      try { active = !fs.readFileSync(`/proc/${childPid}/stat`, "utf8").includes(") Z "); }
-      catch { /* reaped */ }
-      expect(active).toBe(false);
+      const active = () => {
+        try { return !fs.readFileSync(`/proc/${childPid}/stat`, "utf8").includes(") Z "); }
+        catch { return false; /* reaped */ }
+      };
+      const deadline = Date.now() + 5000;
+      while (active() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+      expect(active()).toBe(false);
     } finally { killShellProcess(proc); }
   });
 });
