@@ -391,6 +391,8 @@ export interface FeatureConfig {
   chatTextSize: "compact" | "default" | "large";
   motion: "full" | "system" | "reduced";
   appearance: "system" | "light" | "dark";
+  hardwareAcceleration: boolean;
+  checkForUpdates: boolean;
   /** "#rrggbb"; empty means the default brand purple. */
   accentColor: string;
   submitWithCtrlEnter: boolean;
@@ -506,6 +508,8 @@ export const EMPTY_FEATURES: FeatureConfig = {
   chatTextSize: "default",
   motion: "full",
   appearance: "system",
+  hardwareAcceleration: true,
+  checkForUpdates: true,
   accentColor: "",
   submitWithCtrlEnter: false,
   maxTabCount: 0,

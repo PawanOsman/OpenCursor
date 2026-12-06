@@ -30,6 +30,7 @@
     "test:smoke:extensibility": "pnpm run build && node scripts/extensibility-smoke.cjs",
     "test:smoke:portable": "pnpm run build && node scripts/portable-smoke.cjs",
     "import:appdata": "node scripts/import-appdata.cjs",
+    "release:metadata": "node scripts/write-update-metadata.cjs",
     "dist:linux": "pnpm run build:prod && electron-builder --linux --publish never"
   },
   "devDependencies": {

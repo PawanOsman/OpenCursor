@@ -136,7 +136,7 @@ export interface PendingChangeInfo {
 }
 
 // Extension -> webview
-export type UiPrefs = { chatTextSize: string; motion?: "full" | "system" | "reduced"; appearance?: "system" | "light" | "dark"; accentColor?: string; submitWithCtrlEnter: boolean; maxTabCount: number; completionSound: boolean; perTabDrafts: boolean; followUpSuggestions?: boolean };
+export type UiPrefs = { chatTextSize: string; motion?: "full" | "system" | "reduced"; appearance?: "system" | "light" | "dark"; hardwareAcceleration?: boolean; checkForUpdates?: boolean; accentColor?: string; submitWithCtrlEnter: boolean; maxTabCount: number; completionSound: boolean; perTabDrafts: boolean; followUpSuggestions?: boolean };
 /** A subagent team as shown in the composer's Project-mode picker. */
 export type TeamInfo = { id: string; name: string; description: string; members: string[] };
 /** A background command of a conversation that is still running. */

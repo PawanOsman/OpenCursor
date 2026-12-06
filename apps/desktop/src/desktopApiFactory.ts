@@ -138,7 +138,10 @@ export function createDesktopApi({ call, post, subscribe }: DesktopTransport): D
       toggleFullScreen: () => call("desktop:system:fullscreen"),
       windowAction: action => call("desktop:system:window", action),
       setAppearance: value => call("desktop:system:appearance", value),
+      setHardwareAcceleration: enabled => call("desktop:system:hardwareAcceleration", enabled),
+      setUpdateChecks: enabled => call("desktop:system:updateChecks", enabled),
     },
+    update: { check: () => call("desktop:update:check") },
     prefs: {
       all: () => call("desktop:prefs:all"),
       set: (name, value) => call("desktop:prefs:set", name, value),

@@ -7,6 +7,7 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
+import { app } from "electron";
 import type { IpcHost } from "./ipcCommon";
 import { registerFsApi, cancelSearches } from "./fsApi";
 import { registerGitApi } from "./gitApi";
@@ -14,6 +15,10 @@ import { disposeTerminals, registerTerminalApi } from "./terminalApi";
 import { registerBrowserApi, type PagePrompts, reapplyBrowserBounds, disposeBrowsers } from "./browserApi";
 import { registerSystemApi } from "./systemApi";
 import { applyAppearance } from "./appearance";
+import { readStartupPrefs, saveHardwareAcceleration, saveUpdateChecks } from "./startupPrefs";
+import { UPDATE_METADATA_URL, UpdateChecker } from "./updateCheck";
+import { currentDataRoot } from "./dataRoot";
+import { smokeEnabled } from "./smokeMode";
 import type { FolderStore } from "./folderStore";
 import { disposeSsh, registerSshApi } from "./ssh/sshApi";
 
@@ -27,7 +32,23 @@ export function registerDesktopIpc(host: IpcHost, folders: FolderStore, prompts?
   registerGitApi(host);
   registerTerminalApi(host);
   registerBrowserApi(host, prompts);
-  registerSystemApi(host, { folders, onZoom: reapplyBrowserBounds, onAppearance: value => applyAppearance(value, () => host.window()) });
+  const userData = app.getPath("userData");
+  let updatesEnabled = readStartupPrefs(userData).checkForUpdates;
+  // Unpackaged runs may point the check at a local file server (tests); a smoke run never reaches the network unless it does.
+  const override = !app.isPackaged ? process.env.OPENCURSOR_UPDATE_URL : undefined;
+  const updates = new UpdateChecker({
+    url: override ?? UPDATE_METADATA_URL,
+    enabled: () => updatesEnabled && (!smokeEnabled() || !!override),
+    context: () => ({ current: app.getVersion(), platform: process.platform, arch: process.arch, portable: currentDataRoot()?.mode === "portable" }),
+  });
+  registerSystemApi(host, {
+    folders,
+    onZoom: reapplyBrowserBounds,
+    onAppearance: value => applyAppearance(value, () => host.window()),
+    onHardwareAcceleration: enabled => { try { saveHardwareAcceleration(userData, enabled); } catch (error) { console.warn("Could not save the hardware acceleration setting", error); } },
+    onUpdateChecks: enabled => { updatesEnabled = enabled; try { saveUpdateChecks(userData, enabled); } catch (error) { console.warn("Could not save the update check setting", error); } },
+    checkForUpdate: () => updates.check(),
+  });
   registerSshApi(host);
   return async () => {
     cancelSearches();

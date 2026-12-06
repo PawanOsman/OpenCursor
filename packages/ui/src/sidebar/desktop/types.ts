@@ -203,6 +203,8 @@ export interface DesktopLayoutProps {
   onChooseFolder(path?: string): void;
   /** Returns to chatting without a folder (switches live, no restart). Absent: the action is not offered. */
   onCloseFolder?(): void;
+  /** A notice shown right below the window chrome (for example an available update), above the conversation. */
+  banner?: React.ReactNode;
   /** Starts a new chat in that folder (switching to it first). `none` = without a folder. */
   onNewInFolder?(folderId: string): void;
   /** Folder header actions: open the folder, or locate a missing one. */

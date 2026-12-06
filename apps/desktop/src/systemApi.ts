@@ -20,6 +20,12 @@ export interface SystemHooks {
   onZoom?(): void;
   /** Called with the renderer's Appearance setting (system, light or dark). */
   onAppearance?(value: typeof APPEARANCE_VALUES[number]): void;
+  /** Called with the Hardware acceleration setting; it applies from the next start. */
+  onHardwareAcceleration?(enabled: boolean): void;
+  /** Called with the Check for updates setting; it applies immediately. */
+  onUpdateChecks?(enabled: boolean): void;
+  /** Answers the window's update check. */
+  checkForUpdate?(): Promise<unknown>;
 }
 
 const EDIT_ACTIONS = ["undo", "redo", "cut", "copy", "paste", "selectAll"] as const;
@@ -72,6 +78,15 @@ export function registerSystemApi(host: IpcHost, hooks: SystemHooks): void {
     return factor;
   });
   handle(host, "desktop:system:appearance", (_event, value) => { hooks.onAppearance?.(oneOf(value, "appearance", APPEARANCE_VALUES)); });
+  handle(host, "desktop:system:hardwareAcceleration", (_event, value) => {
+    if (typeof value !== "boolean") fail("BAD_ARGUMENT", "hardwareAcceleration must be true or false");
+    hooks.onHardwareAcceleration?.(value);
+  });
+  handle(host, "desktop:system:updateChecks", (_event, value) => {
+    if (typeof value !== "boolean") fail("BAD_ARGUMENT", "updateChecks must be true or false");
+    hooks.onUpdateChecks?.(value);
+  });
+  handle(host, "desktop:update:check", () => hooks.checkForUpdate?.());
   handle(host, "desktop:system:window", (_event, action) => applyWindowAction(host.window(), oneOf(action, "action", WINDOW_ACTIONS)));
   handle(host, "desktop:system:fullscreen", () => {
     const win = host.window();

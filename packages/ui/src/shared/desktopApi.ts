@@ -339,6 +339,10 @@ export interface DesktopSystemApi {
   windowAction(action: "minimize" | "maximize" | "close"): Promise<{ maximized: boolean }>;
   /** The Appearance setting; the main process paints native UI and the title bar buttons to match. */
   setAppearance(value: "system" | "light" | "dark"): Promise<void>;
+  /** The Hardware acceleration setting, saved for the next start (Electron only reads it before the app is ready). */
+  setHardwareAcceleration?(enabled: boolean): Promise<void>;
+  /** The Check for updates setting; the main process stops answering update checks while it is off. */
+  setUpdateChecks?(enabled: boolean): Promise<void>;
 }
 
 // ---------------------------------------------------------------- settings modal
@@ -454,6 +458,13 @@ export interface DesktopPrefsApi {
   set(name: string, value: unknown): Promise<void>;
 }
 
+/** A newer desktop release than the running one. `url` downloads the file for this machine (or opens the release notes when none exists). */
+export interface DesktopUpdateInfo { version: string; current: string; url: string; fileName?: string; notesUrl?: string; releasedAt?: string }
+export interface DesktopUpdateApi {
+  /** Resolves with the newer release, or undefined when up to date, offline, or checking is turned off. Answers are cached by the main process. */
+  check(): Promise<DesktopUpdateInfo | undefined>;
+}
+
 export interface DesktopApi extends DesktopWorkspaceEvents {
   state(): Promise<DesktopState>;
   /** Opens the folder picker; with `path`, switches to a folder from folders.recent(). The app rebinds to it live (no restart) and resolves with the new state. */
@@ -473,6 +484,8 @@ export interface DesktopApi extends DesktopWorkspaceEvents {
   ssh?: DesktopSshApi;
   /** UI preferences shared by the desktop window and the browser view. Optional so older fixtures keep compiling. */
   prefs?: DesktopPrefsApi;
+  /** Update check (desktop only). Optional so older fixtures keep compiling. */
+  update?: DesktopUpdateApi;
   /** Which view (desktop window or browser) is in use. Optional so older fixtures keep compiling. */
   view?: DesktopViewApi;
   /** True when this page is the browser (web) view of the desktop app rather than its own window. */

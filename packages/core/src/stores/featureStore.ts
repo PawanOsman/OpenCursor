@@ -374,6 +374,10 @@ export interface FeatureConfig {
 	motion: "full" | "system" | "reduced";
 	/** Desktop app colour scheme; the VS Code extension follows the editor theme instead. */
 	appearance: "system" | "light" | "dark";
+	/** Desktop app GPU rendering (default on); applies after a restart. The VS Code extension uses the editor's own setting. */
+	hardwareAcceleration: boolean;
+	/** Desktop app: look for a newer release at startup and every few hours (default on). */
+	checkForUpdates: boolean;
 	/** The app's one accent color as "#rrggbb"; empty means the default brand purple. Every other tint is derived from it. */
 	accentColor: string;
 	/** When true, Ctrl+Enter submits chat and Enter inserts a newline. */
@@ -441,6 +445,8 @@ const DEFAULTS: FeatureConfig = {
 	chatTextSize: "default",
 	motion: "full",
 	appearance: "system",
+	hardwareAcceleration: true,
+	checkForUpdates: true,
 	accentColor: "",
 	submitWithCtrlEnter: false,
 	maxTabCount: 0,

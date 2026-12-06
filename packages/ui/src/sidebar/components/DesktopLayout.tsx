@@ -124,6 +124,7 @@ export function DesktopLayout(props: DesktopLayoutProps) {
               detailsOpen={details} onToggleDetails={() => setDetails(v => !v)} changeCount={session.pendingChanges.length} runningCount={runningCount} />
           </ChromeBar>
           {/* Below the chrome bar: the OS caption buttons are drawn over the top-right of the window and would cover the Stop button. */}
+          {props.banner}
           <ComputerBanner api={getDesktopApi()?.computer} />
           <div className="dk-body">
             {sidebarOpen && narrow && <button className="dk-scrim" aria-label="Close sidebar" onClick={closeDrawer} />}

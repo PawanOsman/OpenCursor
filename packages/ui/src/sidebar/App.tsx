@@ -1057,6 +1057,8 @@ export interface DesktopAppProps {
   onChooseFolder: (path?: string) => void;
   /** Returns to chatting without a folder. */
   onCloseFolder?: () => void;
+  /** A notice shown right below the window chrome, such as an available update. */
+  banner?: React.ReactNode;
   /** Window frame and new-chat pills, injected so the VS Code bundle never includes them. */
   ui: DesktopUi;
 }
@@ -1132,7 +1134,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   const [hasProviders, setHasProviders] = React.useState(true);
   const [teams, setTeams] = React.useState<TeamInfo[]>([]);
   const [activeTeamIds, setActiveTeamIds] = React.useState<string[]>([]);
-  const [uiPrefs, setUiPrefs] = React.useState<{ chatTextSize: string; submitWithCtrlEnter: boolean; maxTabCount: number; completionSound: boolean; perTabDrafts: boolean; motion?: MotionPreference; appearance?: "system" | "light" | "dark"; accentColor?: string }>({ chatTextSize: "default", submitWithCtrlEnter: false, maxTabCount: 0, completionSound: false, perTabDrafts: false, motion: "full" });
+  const [uiPrefs, setUiPrefs] = React.useState<{ chatTextSize: string; submitWithCtrlEnter: boolean; maxTabCount: number; completionSound: boolean; perTabDrafts: boolean; motion?: MotionPreference; appearance?: "system" | "light" | "dark"; hardwareAcceleration?: boolean; checkForUpdates?: boolean; accentColor?: string }>({ chatTextSize: "default", submitWithCtrlEnter: false, maxTabCount: 0, completionSound: false, perTabDrafts: false, motion: "full" });
   React.useEffect(() => { setMotionPreference(uiPrefs.motion); }, [uiPrefs.motion]);
   // Until the host reports it (undefined), keep what the page was painted with.
   React.useEffect(() => { if (uiPrefs.accentColor !== undefined) applyAccent(uiPrefs.accentColor); }, [uiPrefs.accentColor]);
@@ -1142,6 +1144,13 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     setAppearance(value);
     void getDesktopApi()?.system.setAppearance?.(value)?.catch(() => {});
   }, [uiPrefs.appearance]);
+  // Saved for the next start: Electron reads the choice before the app is ready.
+  React.useEffect(() => {
+    if (uiPrefs.hardwareAcceleration !== undefined) void getDesktopApi()?.system.setHardwareAcceleration?.(uiPrefs.hardwareAcceleration)?.catch(() => {});
+  }, [uiPrefs.hardwareAcceleration]);
+  React.useEffect(() => {
+    if (uiPrefs.checkForUpdates !== undefined) void getDesktopApi()?.system.setUpdateChecks?.(uiPrefs.checkForUpdates)?.catch(() => {});
+  }, [uiPrefs.checkForUpdates]);
   const uiPrefsRef = React.useRef(uiPrefs);
   React.useEffect(() => { uiPrefsRef.current = uiPrefs; }, [uiPrefs]);
   const draftKey = uiPrefs.perTabDrafts ? (activeId ?? "") : SHARED_DRAFT;
@@ -2703,6 +2712,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       sessionMenu={sessionMenu}
       onChooseFolder={desktop.onChooseFolder}
       onCloseFolder={desktop.onCloseFolder}
+      banner={desktop.banner}
       onNewInFolder={(folderId) => { setSubTab(null); post({ type: "newConversation", folderId }); }}
       onFolderAction={(folderId, action) => post({ type: "folderAction", folderId, action })}
       onNewWorktree={onNewWorktree}

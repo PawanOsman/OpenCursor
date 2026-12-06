@@ -15,6 +15,16 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Added
+
+- Desktop app: **Check for updates**. A small `metadata.json` file at the root of the repository (its `desktop` section) tells the app when a newer release exists, and a banner at the top of the window offers a **Download** button for the installer for your platform (the portable build for portable installs), a link to what's new, and a way to dismiss that version. The check runs at startup and every few hours, only requests that one public file, and can be turned off in **Settings → General**. `pnpm release:metadata` in `apps/desktop` regenerates the file from the release folder.
+- Desktop app: **Hardware acceleration** setting (Settings → Appearance), on by default; turning it off applies after a restart. `OPENCURSOR_GPU=0` or `=1` overrides it for one run.
+- Settings: a dedicated **Appearance** page with accent color, theme (desktop), text size, animations and hardware acceleration, instead of spreading them across General and Agents.
+
+### Changed
+
+- Desktop app: hardware acceleration is now enabled by default (it was always off before).
+
 ## [0.2.2] - 2026-12-06
 
 ### Added

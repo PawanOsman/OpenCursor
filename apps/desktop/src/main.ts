@@ -10,6 +10,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol } from "electron";
 import { Attention, dotBitmap } from "./attention";
 import { watchAppearance, windowColors } from "./appearance";
+import { hardwareAccelerationEnabled } from "./startupPrefs";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
@@ -627,10 +628,10 @@ catch (error) {
   dialog.showErrorBox("OpenCursor Desktop", (error as Error).message);
   app.exit(1);
 }
-// A chat UI needs no GPU. Software rendering keeps the app off GPUs that may be
-// busy with model training, and avoids the GPU process and its disk cache.
-// Set OPENCURSOR_GPU=1 to opt back into hardware acceleration.
-if (process.env.OPENCURSOR_GPU !== "1") app.disableHardwareAcceleration();
+// Hardware acceleration is on by default; Settings > Hardware acceleration turns it off (read here because Electron only
+// accepts it before ready). OPENCURSOR_GPU=0 or =1 overrides the saved choice for one run. Smoke runs stay on software
+// rendering so they behave the same on machines without a GPU.
+if (smoke || !hardwareAccelerationEnabled(app.getPath("userData"))) app.disableHardwareAcceleration();
 if (!app.requestSingleInstanceLock()) {
   console.log("OpenCursor Desktop is already running; focusing the existing window. If no window is visible, end the 'electron' or 'OpenCursor Desktop' process in Task Manager.");
   app.quit();

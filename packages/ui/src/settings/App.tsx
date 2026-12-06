@@ -47,7 +47,7 @@ const DEFAULTS: Settings = {
   systemPrompt: "",
 };
 
-type Section = "general" | "usage" | "agents" | "providers" | "models" | "llamacpp" | "ollama" | "behavior" | "personas" | "rules" | "subagents" | "mcp" | "computer" | "ssh" | "browser" | "remote" | "portable" | "hooks" | "indexing" | "advanced" | "about";
+type Section = "general" | "appearance" | "usage" | "agents" | "providers" | "models" | "llamacpp" | "ollama" | "behavior" | "personas" | "rules" | "subagents" | "mcp" | "computer" | "ssh" | "browser" | "remote" | "portable" | "hooks" | "indexing" | "advanced" | "about";
 
 interface IndexStatus {
   indexing: boolean;
@@ -81,6 +81,7 @@ interface EmbedModel {
 // what the desktop app connects to, and the rest. `group` starts a new caption.
 const NAV: { id: Section; label: string; icon: IconName; group?: string }[] = [
   { id: "general", label: "General", icon: "settings" },
+  { id: "appearance", label: "Appearance", icon: "image" },
   { id: "providers", label: "Providers", icon: "globe", group: "Models" },
   { id: "models", label: "Models", icon: "model" },
   { id: "llamacpp", label: "llama.cpp", icon: "database" },
@@ -133,9 +134,10 @@ const TOOL_TIMEOUT_DEFAULTS: { name: string; sec: number }[] = [
 
 /** Search terms per section so the nav filter finds settings inside pages too. */
 const SECTION_KEYWORDS: Partial<Record<Section, string>> = {
-  general: (isDesktop ? "" : "editor settings keyboard shortcuts ") + "defaults for new chats default model mode persona approval computer use teams notifications privacy chat titles auto judge model completion sound reset animations motion reduced system",
+  general: (isDesktop ? "" : "editor settings keyboard shortcuts ") + "check for updates new version download defaults for new chats default model mode persona approval computer use teams notifications privacy chat titles auto judge model completion sound reset animations motion reduced system",
   usage: "tokens quota limits plan usage oauth account rate limit",
-  agents: "text size submit ctrl enter max tab count web search fetch context conversation tool timeout shell grep",
+  appearance: "theme light dark mode system accent color text size font animations motion reduced hardware acceleration gpu rendering",
+  agents: "submit ctrl enter max tab count web search fetch context conversation tool timeout shell grep",
   models: "enable disable model catalog reasoning effort thinking context",
   providers: "api key openai anthropic google openrouter oauth custom base url connect",
   behavior: "workspace context file reading terminal tools auto edits approval allow deny ask review policy allowlist denylist commands mcp web",
@@ -820,13 +822,9 @@ export function App() {
 
               <div className="section-label">Preferences</div>
               <Group>
-                <Row title="Animations" desc="Enable animated loading indicators and transitions, follow your system preference, or reduce motion.">
-                  <Select aria-label="Animations" value={features.motion} onChange={(event) => setFeatures({ motion: event.target.value as MotionPreference })}>
-                    <option value="full">Enabled</option>
-                    <option value="system">Follow system</option>
-                    <option value="reduced">Reduced motion</option>
-                  </Select>
-                </Row>
+                {isDesktop && <Row title="Check for updates" desc="Look for a newer OpenCursor when it starts and every few hours, and show a banner with a download button. Only a small public version file is requested from GitHub; nothing about you or your work is sent.">
+                  <Toggle checked={features.checkForUpdates !== false} onChange={(v) => setFeatures({ checkForUpdates: v })} />
+                </Row>}
                 {!isDesktop && <>
                 <Row title="Editor Settings" desc="Configure font, formatting, minimap and more.">
                   <button className="btn-secondary" onClick={() => vscode.postMessage({ type: "openEditorSettings" })}>Open ↗</button>
@@ -900,15 +898,15 @@ export function App() {
             </>
           )}
 
-          {section === "agents" && (
+          {section === "appearance" && (
             <>
-              <h1 className="page-title">Agents</h1>
+              <h1 className="page-title">Appearance</h1>
 
               <Group>
                 <Row title="Accent color" desc="One color for the whole app. Buttons, links, selection and surfaces adapt to it automatically, in light and dark.">
                   <AccentColorField value={features.accentColor} onChange={(accentColor) => setFeatures({ accentColor })} />
                 </Row>
-                {isDesktop && <Row title="Appearance" desc="Use a light or dark theme, or follow the system setting.">
+                {isDesktop && <Row title="Theme" desc="Use a light or dark theme, or follow the system setting.">
                   <Select
                     aria-label="Appearance"
                     value={features.appearance || "system"}
@@ -930,6 +928,25 @@ export function App() {
                     <option value="large">Large</option>
                   </Select>
                 </Row>
+                <Row title="Animations" desc="Enable animated loading indicators and transitions, follow your system preference, or reduce motion.">
+                  <Select aria-label="Animations" value={features.motion} onChange={(event) => setFeatures({ motion: event.target.value as MotionPreference })}>
+                    <option value="full">Enabled</option>
+                    <option value="system">Follow system</option>
+                    <option value="reduced">Reduced motion</option>
+                  </Select>
+                </Row>
+                {isDesktop && <Row title="Hardware acceleration" desc="Use the GPU to draw the app. Turn it off if you see flickering or a blank window, or to keep the GPU free for other work. Takes effect after you restart OpenCursor.">
+                  <Toggle checked={features.hardwareAcceleration !== false} onChange={(v) => setFeatures({ hardwareAcceleration: v })} />
+                </Row>}
+              </Group>
+            </>
+          )}
+
+          {section === "agents" && (
+            <>
+              <h1 className="page-title">Agents</h1>
+
+              <Group>
                 <Row title="Submit with Ctrl + Enter" desc="When enabled, Ctrl + Enter submits chat and Enter inserts a newline.">
                   <Toggle checked={features.submitWithCtrlEnter === true} onChange={(v) => setFeatures({ submitWithCtrlEnter: v })} />
                 </Row>

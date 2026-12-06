@@ -13,6 +13,14 @@
 .desktop-body > .dk-frame { height: 100%; }
 .desktop-error { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: var(--error-weak); color: var(--error); font-size: 12px; overflow-wrap: anywhere; }
 .desktop-error button { color: inherit; background: transparent; border: 1px solid var(--error-line); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+/* Update available: a strip right below the window chrome (the OS window buttons are drawn over the chrome, not this strip). */
+.desktop-update { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 18px; background: var(--brand-weak); border-bottom: 1px solid var(--brand-line); color: var(--fg); font-size: 12px; -webkit-app-region: no-drag; }
+.desktop-update-text { min-width: 0; overflow-wrap: anywhere; }
+.desktop-update-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.desktop-update button { color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px; font: inherit; cursor: pointer; }
+.desktop-update button:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.desktop-update .desktop-update-download { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-fg); font-weight: 600; }
+.desktop-update .desktop-update-download:hover { filter: brightness(1.1); }
 /* Remote access: "in use elsewhere" cover and the web view's folder picker. */
 .view-inactive { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); -webkit-app-region: no-drag; }
 .view-inactive.is-picker { background: color-mix(in srgb, var(--bg) 60%, transparent); }
