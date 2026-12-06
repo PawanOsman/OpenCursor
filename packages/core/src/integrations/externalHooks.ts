@@ -80,10 +80,17 @@ function readJson(file: string): any {
  * so keep their contents and parsed hooks until the file's stat changes. A stat
  * of a missing file does not throw and is far cheaper than open/read/parse.
  */
-interface CachedHookFile { mtimeMs: number; size: number; ino: number; content: string | undefined; hooks?: Map<HookSource, ExternalHook[]> }
+interface CachedHookFile { mtimeMs: number; size: number; ino: number; readAt: number; content: string | undefined; hooks?: Map<HookSource, ExternalHook[]> }
 const hookFileCache = new Map<string, CachedHookFile>();
+/**
+ * A file rewritten with the same size inside one timestamp tick keeps the same stat, so a stat match only proves the
+ * contents are unchanged once the file was already older than the coarsest timestamp granularity (2 s on FAT) when it
+ * was read. Until then the contents are read again.
+ */
+const RACY_STAT_MS = 2_000;
 
 function cachedHookFile(file: string): CachedHookFile | undefined {
+  const readAt = Date.now(); // taken before the stat, so "old when read" also holds for the stat
   let stat: fs.Stats | undefined;
   try {
     stat = fs.statSync(file, { throwIfNoEntry: false });
@@ -95,14 +102,20 @@ function cachedHookFile(file: string): CachedHookFile | undefined {
     return undefined;
   }
   const cached = hookFileCache.get(file);
-  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size && cached.ino === stat.ino) return cached;
+  const sameStat = !!cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size && cached.ino === stat.ino;
+  if (cached && sameStat && cached.readAt - cached.mtimeMs > RACY_STAT_MS) return cached;
   let content: string | undefined;
   try {
     content = fs.readFileSync(file, "utf8");
   } catch {
     content = undefined;
   }
-  const entry: CachedHookFile = { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino, content };
+  // Same stat and same contents: keep the parsed hooks and only move the read time forward.
+  if (cached && sameStat && cached.content === content) {
+    cached.readAt = readAt;
+    return cached;
+  }
+  const entry: CachedHookFile = { mtimeMs: stat.mtimeMs, size: stat.size, ino: stat.ino, readAt, content };
   hookFileCache.set(file, entry);
   return entry;
 }

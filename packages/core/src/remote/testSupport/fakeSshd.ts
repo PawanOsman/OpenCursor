@@ -67,6 +67,12 @@ export function writeKey(dir: string, name: string, key: string): string {
 	return file;
 }
 
+/** Undo writeKey's Windows ACL so the key can be deleted. With read-only rights and no inheritance, removing it needs
+ *  delete-child on the parent folder, which a temp dir outside the user profile (a CI work drive) does not grant. */
+export function releaseKey(file: string): void {
+	if (process.platform === "win32" && fs.existsSync(file)) spawnSync("icacls", [file, "/reset"], { windowsHide: true, encoding: "utf8" });
+}
+
 function safeEq(a: string, b: string): boolean {
 	const x = Buffer.from(a), y = Buffer.from(b);
 	return x.length === y.length && timingSafeEqual(x, y);

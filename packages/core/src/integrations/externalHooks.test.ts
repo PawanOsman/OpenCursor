@@ -50,6 +50,19 @@ describe("external hook file cache", () => {
     expect(readProjectHookFile("cursor-project")).toBeUndefined();
   });
 
+  it("re-reads a same-size rewrite that lands in the same timestamp tick as the first read", () => {
+    fs.mkdirSync(path.dirname(hookFile()), { recursive: true });
+    const stamp = new Date();
+    fs.writeFileSync(hookFile(), JSON.stringify({ version: 1, hooks: { stop: [{ command: "one" }] } }));
+    fs.utimesSync(hookFile(), stamp, stamp);
+    expect(projectHooks().map((hook) => hook.command)).toEqual(["one"]);
+    // Identical size, mtime and inode: only the contents differ.
+    fs.writeFileSync(hookFile(), JSON.stringify({ version: 1, hooks: { stop: [{ command: "two" }] } }));
+    fs.utimesSync(hookFile(), stamp, stamp);
+    expect(projectHooks().map((hook) => hook.command)).toEqual(["two"]);
+    expect(readProjectHookFile("cursor-project")?.content).toContain("two");
+  });
+
   it("returns copies so callers cannot alter the cached hooks", () => {
     fs.mkdirSync(path.dirname(hookFile()), { recursive: true });
     fs.writeFileSync(hookFile(), JSON.stringify({ version: 1, hooks: { stop: [{ command: "safe" }] } }));

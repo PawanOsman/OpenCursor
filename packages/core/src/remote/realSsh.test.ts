@@ -27,7 +27,7 @@ import { locateBinary } from "./sshBinary";
 import { runConnectionTest } from "./testConnection";
 import { handleSshMessage } from "./settingsMessages";
 import type { SshReply } from "./messages";
-import { startFakeSshd, genKeyPair, writeKey, type FakeSshd } from "./testSupport/fakeSshd";
+import { startFakeSshd, genKeyPair, writeKey, releaseKey, type FakeSshd } from "./testSupport/fakeSshd";
 import { formatRemoteRef } from "./ref";
 import { posix, tmpDir } from "./testSupport/helpers";
 
@@ -72,7 +72,7 @@ async function setup(opts: { password?: string; methods?: ("publickey" | "passwo
 		extraEnv: { HOME: dir, USERPROFILE: dir, SSH_AUTH_SOCK: "" },
 		testOverrides: { configPath: config },
 	});
-	const w: World = { dir, remote, rt, sshd, keyFile, known, config, seen, async cleanup() { await disposeRemote(); await w.sshd.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+	const w: World = { dir, remote, rt, sshd, keyFile, known, config, seen, async cleanup() { await disposeRemote(); await w.sshd.close(); releaseKey(keyFile); fs.rmSync(dir, { recursive: true, force: true }); } };
 	return w;
 }
 

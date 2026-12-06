@@ -174,7 +174,12 @@ describe("HostConnection with the fake ssh", () => {
 		expect(peak).toBeLessThanOrEqual(2);
 		const starts = events.filter((e) => e[0] === "s");
 		expect(starts.slice(0, 2).sort()).toEqual(["s1", "s2"]); // the first two run concurrently, so their spawn order is a race
-		expect(starts.slice(2)).toEqual(["s3", "s4"]);
+		expect(starts.slice(2).sort()).toEqual(["s3", "s4"]); // the queued pair is released as the first two end together, so their spawn order is a race too
+		// With a single slot nothing overlaps, so the commands start in exactly the order they were queued.
+		rig.rt.updateSettings({ maxConcurrent: 1 });
+		const serial = posix(path.join(rig.remoteRoot, "serial"));
+		await Promise.all([1, 2, 3].map((n) => conn.run(`echo q${n} >> ${serial}`)));
+		expect(fs.readFileSync(path.join(rig.remoteRoot, "serial"), "utf8").trim().split(/\s+/)).toEqual(["q1", "q2", "q3"]);
 	});
 
 	it("disconnect kills running children and rejects new work", async () => {
