@@ -29,7 +29,8 @@ Licensed under the MIT License. See LICENSE file in the project root.
 
 <p align="center">
   <b><a href="https://github.com/PawanOsman/OpenCursor/releases/latest">Download the latest release from GitHub Releases</a></b><br />
-  Desktop: <code>OpenCursor-&lt;version&gt;-Setup.exe</code> (Windows), <code>.AppImage</code> / <code>.deb</code> (Linux) ·
+  Desktop 0.2.2: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-Setup.exe"><code>Setup.exe</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-portable.exe"><code>portable.exe</code></a> (Windows),
+  <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-x86_64.AppImage"><code>.AppImage</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-amd64.deb"><code>.deb</code></a> (Linux x64) ·
   Extension: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/ocursor-0.2.2.vsix"><code>ocursor-0.2.2.vsix</code></a> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
 </p>
 
