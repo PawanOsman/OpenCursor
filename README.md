@@ -29,9 +29,9 @@ Licensed under the MIT License. See LICENSE file in the project root.
 
 <p align="center">
   <b><a href="https://github.com/PawanOsman/OpenCursor/releases/latest">Download the latest release from GitHub Releases</a></b><br />
-  Desktop 0.2.2: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-Setup.exe"><code>Setup.exe</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-portable.exe"><code>portable.exe</code></a> (Windows),
-  <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-x86_64.AppImage"><code>.AppImage</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-amd64.deb"><code>.deb</code></a> (Linux x64) ·
-  Extension: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/ocursor-0.2.2.vsix"><code>ocursor-0.2.2.vsix</code></a> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
+  Desktop 0.2.3: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-Setup.exe"><code>Setup.exe</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-portable.exe"><code>portable.exe</code></a> (Windows),
+  <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-x86_64.AppImage"><code>.AppImage</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-amd64.deb"><code>.deb</code></a> (Linux x64) ·
+  Extension: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/ocursor-0.2.3.vsix"><code>ocursor-0.2.3.vsix</code></a> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
 </p>
 
 **OpenCursor is an open-source AI coding agent.** You bring the model (an account, your own API keys, or a local model with Ollama or llama.cpp). It works in your workspace with tools to read and edit files, search code and run commands, and you review, keep or undo everything it changed.
@@ -54,20 +54,20 @@ Grab the build you need from the [latest release on GitHub](https://github.com/P
 | Option | How |
 | --- | --- |
 | VS Code Marketplace | [Install OpenCursor Agent](https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor) |
-| Offline `.vsix` | Download [`ocursor-0.2.2.vsix`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/ocursor-0.2.2.vsix) (or pick another version from the [releases page](https://github.com/PawanOsman/OpenCursor/releases)), then run **Extensions: Install from VSIX...** in VS Code |
+| Offline `.vsix` | Download [`ocursor-0.2.3.vsix`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/ocursor-0.2.3.vsix) (or pick another version from the [releases page](https://github.com/PawanOsman/OpenCursor/releases)), then run **Extensions: Install from VSIX...** in VS Code |
 
 ### Desktop app
 
-The current version is **0.2.2**. Every link below downloads that version's file directly; older versions are on the [releases page](https://github.com/PawanOsman/OpenCursor/releases).
+The current version is **0.2.3**. Every link below downloads that version's file directly; older versions are on the [releases page](https://github.com/PawanOsman/OpenCursor/releases).
 
 | Platform | Download | Notes |
 | --- | --- | --- |
-| Windows x64 | [`OpenCursor-0.2.2-Setup.exe`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-Setup.exe) | Per-user installer. Lets you choose the install folder and needs no administrator rights. |
-| Windows x64 (portable) | [`OpenCursor-0.2.2-portable.exe`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-portable.exe) or [`OpenCursor-0.2.2-win-x64-portable.zip`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-win-x64-portable.zip) | Keeps all data in a `data` folder next to the app. Good for a USB drive. |
-| Linux x64 | [`OpenCursor-0.2.2-linux-x86_64.AppImage`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-x86_64.AppImage), [`OpenCursor-0.2.2-linux-amd64.deb`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-amd64.deb) or [`OpenCursor-0.2.2-linux-x64.tar.gz`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-x64.tar.gz) | Make the AppImage executable and run it, or install the `.deb`. |
-| Linux arm64 | [`OpenCursor-0.2.2-linux-arm64.AppImage`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-arm64.AppImage), [`OpenCursor-0.2.2-linux-arm64.deb`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-arm64.deb) or [`OpenCursor-0.2.2-linux-arm64.tar.gz`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-arm64.tar.gz) | Same as x64. |
+| Windows x64 | [`OpenCursor-0.2.3-Setup.exe`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-Setup.exe) | Per-user installer. Lets you choose the install folder and needs no administrator rights. |
+| Windows x64 (portable) | [`OpenCursor-0.2.3-portable.exe`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-portable.exe) or [`OpenCursor-0.2.3-win-x64-portable.zip`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-win-x64-portable.zip) | Keeps all data in a `data` folder next to the app. Good for a USB drive. |
+| Linux x64 | [`OpenCursor-0.2.3-linux-x86_64.AppImage`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-x86_64.AppImage), [`OpenCursor-0.2.3-linux-amd64.deb`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-amd64.deb) or [`OpenCursor-0.2.3-linux-x64.tar.gz`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-x64.tar.gz) | Make the AppImage executable and run it, or install the `.deb`. |
+| Linux arm64 | [`OpenCursor-0.2.3-linux-arm64.AppImage`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-arm64.AppImage), [`OpenCursor-0.2.3-linux-arm64.deb`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-arm64.deb) or [`OpenCursor-0.2.3-linux-arm64.tar.gz`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-arm64.tar.gz) | Same as x64. |
 
-All files are on the [releases page](https://github.com/PawanOsman/OpenCursor/releases). There are no 32-bit builds. Desktop builds are unsigned, so Windows SmartScreen may warn on first run, and there is no auto-update: install a newer build or replace the portable exe yourself.
+All files are on the [releases page](https://github.com/PawanOsman/OpenCursor/releases). There are no 32-bit builds. Windows desktop builds are code-signed, though SmartScreen may still warn on first run until the certificate builds reputation, and there is no auto-update: install a newer build or replace the portable exe yourself.
 
 ## Quick start
 

@@ -34,6 +34,32 @@ pnpm desktop:portable   # build and launch with data beside the app
 
 The same scripts exist in `apps/desktop/package.json` as `package:win`, `dist:win`, `package:portable` and `dist:portable`. The app does not require administrator rights.
 
+## Code signing (Windows)
+
+Windows builds are signed with an SSL.com eSigner certificate through SSL.com's CodeSignTool. The private key stays in SSL.com's cloud; only file hashes are sent. `scripts/esigner-sign.cjs` is the electron-builder signing hook (`build.win.signtoolOptions.sign`). It signs every file electron-builder asks for (the app exe, `elevate.exe`, the NSIS uninstaller and the installer or portable exe), one at a time, then checks each result with `Get-AuthenticodeSignature`.
+
+One-time setup:
+
+1. Download CodeSignTool for Windows from SSL.com and extract it (for example to `C:\ssl.com\CodeSignTool`). The folder must hold `jar\code_sign_tool-*.jar`; the bundled JDK, `JAVA_HOME` or `java` on `PATH` runs it.
+2. In the SSL.com dashboard, copy the **credential ID** (SIGNING CREDENTIALS) and the **TOTP secret** saved when eSigner was enrolled.
+
+Per build, set the variables in the shell that runs the build (nothing is stored in the repository):
+
+```powershell
+$env:CODESIGNTOOL_PATH = "C:\ssl.com\CodeSignTool"
+$env:ES_USERNAME = "<SSL.com username>"
+$env:ES_PASSWORD = "<SSL.com account password>"
+$env:ES_TOTP_SECRET = "<TOTP secret>"       # optional; without it CodeSignTool asks for the one-time code for every file
+$env:ES_CREDENTIAL_ID = "<credential id>"   # optional with a single certificate
+$env:OPENCURSOR_REQUIRE_SIGNING = "1"       # fail instead of producing unsigned files
+pnpm dist:desktop
+pnpm dist:desktop:portable
+```
+
+`powershell -File apps\desktop\scripts\build-signed.ps1` does all of this: it asks for the login, builds the installer, portable exe and portable zip, and checks the signatures.
+
+Without the variables the build still succeeds and produces unsigned files, with a warning. `ESIGNER_VERIFY=0` skips the signature check; `CODESIGNTOOL_JAVA`, `CODESIGNTOOL_COMMAND` and `CODESIGNTOOL_COMMAND_ARGS` override how the tool is started. The portable zip (`package:portable`) carries the signed `OpenCursor.exe`, because that build runs the same hook. The Linux packages are not Authenticode-signed.
+
 ## Data folder
 
 Everything the app stores (settings, providers, conversations, sessions, indexes, browser profile) lives under one data root:
@@ -63,7 +89,7 @@ Prefer an approval level that asks before acting on apps you care about, and kee
 ## Known limits
 
 - Windows first; other platforms are not packaged or tested.
-- Builds are unsigned, so Windows SmartScreen may warn on first run.
+- Windows builds are signed from 0.2.3, but SmartScreen may still warn until the certificate builds reputation.
 - There is no auto-update. Install a newer installer or replace the portable exe yourself.
 - The portable single exe extracts its binaries to a folder in `%TEMP%` (no user data) on first launch.
 

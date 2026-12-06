@@ -81,7 +81,13 @@
         }
       ],
       "requestedExecutionLevel": "asInvoker",
-      "icon": "../vscode/media/icon.png"
+      "icon": "../vscode/media/icon.png",
+      "signtoolOptions": {
+        "sign": "./scripts/esigner-sign.cjs",
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      }
     },
     "nsis": {
       "oneClick": false,

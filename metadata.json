@@ -1,37 +1,37 @@
 {
   "desktop": {
-    "version": "0.2.2",
+    "version": "0.2.3",
     "releasedAt": "2026-12-06",
-    "notesUrl": "https://github.com/PawanOsman/OpenCursor/releases/tag/0.2.2",
+    "notesUrl": "https://github.com/PawanOsman/OpenCursor/releases/tag/0.2.3",
     "downloads": {
       "win32-x64": {
         "installer": {
-          "file": "OpenCursor-0.2.2-Setup.exe",
-          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-Setup.exe",
-          "sha256": "cba3343e1fa7e3eb3e9d94be989a5e8ddf6acd2e092fee4c406608fc06ccfe19",
-          "size": 125061236
+          "file": "OpenCursor-0.2.3-Setup.exe",
+          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-Setup.exe",
+          "sha256": "c114583f2e2dfa817d91617c4fc17b37c6f3addcbb657df43cdee42caf871bf9",
+          "size": 125095120
         },
         "portable": {
-          "file": "OpenCursor-0.2.2-portable.exe",
-          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-portable.exe",
-          "sha256": "313c741aa53bcb2799f0b706a60dc792091ad9c5153b220b2dd22712069cd4bc",
-          "size": 113680937
+          "file": "OpenCursor-0.2.3-portable.exe",
+          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-portable.exe",
+          "sha256": "11ebf72147c24f34b4e616adddc19f20ad9716682f22ea8c11cc5ba873afbb6f",
+          "size": 113695960
         }
       },
       "linux-x64": {
         "installer": {
-          "file": "OpenCursor-0.2.2-linux-x86_64.AppImage",
-          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-x86_64.AppImage",
-          "sha256": "6a996892a59dc9ee4751073110adf708ec81e73061dd906b6184693e53ada97a",
-          "size": 130113951
+          "file": "OpenCursor-0.2.3-linux-x86_64.AppImage",
+          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-x86_64.AppImage",
+          "sha256": "6ebf098a61390da9716ef1276092ebe6e7e826964ed71e909d23a8a847522c9f",
+          "size": 130126000
         }
       },
       "linux-arm64": {
         "installer": {
-          "file": "OpenCursor-0.2.2-linux-arm64.AppImage",
-          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.2/OpenCursor-0.2.2-linux-arm64.AppImage",
-          "sha256": "e464aaf522216f79e040052cf96c997238d36c4ec430e0cb2b19066138c9aed9",
-          "size": 131386785
+          "file": "OpenCursor-0.2.3-linux-arm64.AppImage",
+          "url": "https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-arm64.AppImage",
+          "sha256": "b238620eb26364f47d768d75a81c13ff2cdea79f206754d64640e277bc64839a",
+          "size": 131398826
         }
       }
     }
