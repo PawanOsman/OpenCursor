@@ -21,13 +21,13 @@
 			// Run immediately; the optional Debug configurations attach after startup.
 			"noDebug": true,
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}",
+				"--extensionDevelopmentPath=${workspaceFolder}/apps/vscode",
 				"--new-window",
 				"--disable-extensions",
 				"--trace-deprecation"
 			],
 			"outFiles": [
-				"${workspaceFolder}/dist/**/*.js"
+				"${workspaceFolder}/apps/vscode/dist/**/*.js"
 			],
 			"preLaunchTask": "${defaultBuildTask}"
 		},
@@ -37,7 +37,7 @@
 			"request": "launch",
 			"noDebug": true,
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}",
+				"--extensionDevelopmentPath=${workspaceFolder}/apps/vscode",
 				"--user-data-dir=${workspaceFolder}/.vscode-dev-profile",
 				"--extensions-dir=${workspaceFolder}/.vscode-dev-extensions",
 				"--profile-temp",
@@ -45,7 +45,7 @@
 				"--disable-extensions"
 			],
 			"outFiles": [
-				"${workspaceFolder}/dist/**/*.js"
+				"${workspaceFolder}/apps/vscode/dist/**/*.js"
 			],
 			"preLaunchTask": "${defaultBuildTask}"
 		},
@@ -56,7 +56,7 @@
 			"address": "127.0.0.1",
 			"port": 9333,
 			"autoAttachChildProcesses": false,
-			"outFiles": ["${workspaceFolder}/dist/**/*.js"],
+			"outFiles": ["${workspaceFolder}/apps/vscode/dist/**/*.js"],
 			"skipFiles": ["<node_internals>/**"],
 			"preLaunchTask": "start:extension:debug"
 		},
@@ -67,7 +67,7 @@
 			"address": "127.0.0.1",
 			"port": 9334,
 			"autoAttachChildProcesses": false,
-			"outFiles": ["${workspaceFolder}/dist/**/*.js"],
+			"outFiles": ["${workspaceFolder}/apps/vscode/dist/**/*.js"],
 			"skipFiles": ["<node_internals>/**"],
 			"preLaunchTask": "start:extension:debug:clean"
 		}

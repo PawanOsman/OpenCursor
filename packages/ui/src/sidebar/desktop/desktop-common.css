@@ -1,0 +1,79 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+@import "./menu/menu.css";
+
+/* Shared desktop primitives (architect): popup menu, popovers, pane scaffolding. Only our tokens. */
+.dk-menu {
+	position: fixed;
+	right: auto;
+	bottom: auto;
+	z-index: 1000;
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	outline: none;
+	transform-origin: top left;
+}
+.dk-menu .dk-menu-item {
+	position: relative;
+}
+.dk-menu .dk-menu-item[data-active="true"]:not(:disabled):not([aria-disabled="true"]) {
+	background: var(--vscode-menu-selectionBackground, var(--accent-weak));
+	color: var(--vscode-menu-selectionForeground, var(--fg));
+}
+.dk-menu .dk-menu-item.danger {
+	color: var(--error);
+}
+.dk-menu-text {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-menu-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 13px;
+	flex: 0 0 auto;
+}
+.dk-menu-hint,
+.dk-menu-shortcut {
+	margin-left: var(--sp-6);
+	color: var(--fg-dim);
+	font: inherit;
+	font-size: var(--fs-xs);
+}
+.dk-menu-sep {
+	height: 1px;
+	margin: var(--sp-2) calc(var(--sp-2) * -1);
+	background: var(--line-soft);
+}
+.dk-menu-label {
+	padding: var(--sp-3) var(--sp-4) var(--sp-2);
+	color: var(--fg-dim);
+	font-size: var(--fs-xs);
+	font-weight: 600;
+}
+
+/* Small anchored popover (context meter, folder details). */
+.dk-pop {
+	position: fixed;
+	z-index: 1000;
+	min-width: 220px;
+	max-width: 320px;
+	padding: var(--sp-6);
+	background: var(--vscode-menu-background, var(--dropdown-bg));
+	border: 1px solid var(--vscode-menu-border, var(--dropdown-border));
+	border-radius: var(--r-lg);
+	box-shadow: var(--el-3);
+	font-size: var(--fs-md);
+	animation: menu-in var(--dur-2) var(--ease-out);
+}

@@ -1,0 +1,412 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+@import "./fonts.css";
+
+/* Shared surfaces, spacing, and controls. One studio palette (warm off-white page, white sidebar and
+   cards, neutral grey washes, one user-chosen brand accent, purple by default) in a light and a dark variant. The variant follows
+   the host: VS Code's body.vscode-light / body.vscode-dark, and the desktop app sets the same classes
+   from its Appearance setting. High-contrast themes keep the workbench's own colors.
+   Declared on body as well as :root: a custom property that refers to another resolves where it is
+   declared, so the derived tokens must sit on the same element as the dark palette that overrides them. */
+:root, body {
+  color-scheme: light dark;
+
+  /* Palette (light). */
+  --bg: #fefefd;
+  --bg-alt: #ffffff;
+  --bg-panel: #ffffff;
+  --fg: #0f1114;
+  --fg-dim: #777779;
+  --fg-faint: #a1a1a3;
+  --nav-fg: #383835;
+  --nav-fg-muted: #858279;
+  --nav-icon: #8f8f8f;
+  --brand: #6e00ff;
+  --brand-fg: #ffffff;
+  --brand-ink: color-mix(in oklab, var(--brand) 78%, black);
+  --link: var(--brand-ink);
+  --focus: #262626;
+  --green: #17b88b;
+  --error: #d93d3d;
+  --warn: #b07c00;
+  --purple: #8e5bd6;
+  --hover: #f0f0f0;
+  --selected: #ececec;
+  --line: #e6e6e4;
+  --line-soft: #efefee;
+  --line-strong: #d6d6d4;
+  --input-bg: #f5f5f5;
+  --menu-bg: #ffffff;
+  --composer-bg: #ffffff;
+  --user-bubble: #f2f2f2;
+  --code-bg: #f6f6f4;
+  --shadow: rgb(0 0 0 / 0.16);
+  --popup-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.16), 0 2px 6px -2px rgb(0 0 0 / 0.06), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --composer-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.05);
+
+  /* Derived tokens: every component reads these, never the palette directly. */
+  --accent: var(--fg);
+  --surface-1: color-mix(in oklab, var(--fg) 2.5%, transparent);
+  --surface-2: color-mix(in oklab, var(--fg) 5%, transparent);
+  --surface-3: color-mix(in oklab, var(--fg) 8%, transparent);
+  --border: var(--line);
+  --border-soft: var(--line-soft);
+  --input-fg: var(--fg);
+  --input-border: var(--line);
+  --control-border: var(--line);
+  --control-height: 32px;
+  --control-height-sm: 28px;
+  --control-radius: 10px;
+  --control-radius-sm: 8px;
+  --control-gutter: 10px;
+  --control-bg: var(--input-bg);
+  --control-focus-border: var(--line-strong);
+  --control-ring: color-mix(in srgb, var(--fg) 30%, var(--bg));
+  --control-disabled-opacity: .5;
+  --bg-dark: var(--code-bg);
+  --card-bg: var(--bg-panel);
+  --card-head-bg: var(--surface-1);
+  --dropdown-bg: var(--menu-bg);
+  --dropdown-border: var(--line);
+  --terminal-bg: var(--bg-panel);
+  --terminal-fg: var(--fg);
+  --primary-bg: var(--brand);
+  --primary-fg: var(--brand-fg);
+  --accent-weak: var(--surface-2);
+  --accent-soft: var(--surface-3);
+  --accent-line: var(--line-strong);
+  --brand-weak: color-mix(in srgb, var(--brand) 12%, transparent);
+  --brand-line: color-mix(in srgb, var(--brand) 35%, transparent);
+  --green-weak: color-mix(in srgb, var(--green) 10%, transparent);
+  --green-line: color-mix(in srgb, var(--green) 30%, transparent);
+  --error-weak: color-mix(in srgb, var(--error) 10%, transparent);
+  --error-line: color-mix(in srgb, var(--error) 30%, transparent);
+  --warn-weak: color-mix(in srgb, var(--warn) 10%, transparent);
+  --warn-line: color-mix(in srgb, var(--warn) 30%, transparent);
+  --purple-weak: color-mix(in srgb, var(--purple) 10%, transparent);
+  --font-ui: "OC Inter", "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-heading: "OC Grotesk", "Space Grotesk Variable", var(--font-ui);
+  --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --fs-2xs: 10px;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 12.5px;
+  --fs-base: 13.5px;
+  --fs-lg: 14.5px;
+  --fs-xl: 16px;
+  --lh-tight: 1.375;
+  --lh-normal: 1.5;
+  --lh-relaxed: 1.625;
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 10px;
+  --sp-6: 12px;
+  --sp-7: 14px;
+  --sp-8: 16px;
+  --sp-10: 20px;
+  --sp-12: 24px;
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-2xl: 20px;
+  --r-composer: 26px;
+  --r-full: 999px;
+  --ring: 0 0 0 1px var(--line);
+  --el-1: 0 1px 2px -1px rgb(0 0 0 / 0.08);
+  --el-2: var(--popup-shadow);
+  --el-3: var(--popup-shadow);
+  --dur-1: 100ms;
+  --dur-2: 150ms;
+  --dur-3: 200ms;
+  --ease: cubic-bezier(.165, .84, .44, 1);
+  --ease-out: cubic-bezier(.215, .61, .355, 1);
+}
+
+/* Palette (dark). */
+body.vscode-dark {
+  color-scheme: dark;
+  --bg: #181818;
+  --bg-alt: #272727;
+  --bg-panel: #272727;
+  --fg: #fcfcfc;
+  --fg-dim: #b0b0b0;
+  --fg-faint: #7d7d7d;
+  --nav-fg: #fcfcfc;
+  --nav-fg-muted: #b0b0b0;
+  --nav-icon: #a3a3a3;
+  --brand-ink: color-mix(in oklab, var(--brand) 58%, white);
+  --link: var(--brand-ink);
+  --focus: #d4d4d4;
+  --error: #f07070;
+  --warn: #e0b04a;
+  --purple: #c49af0;
+  --hover: #333333;
+  --selected: #3a3a3a;
+  --line: #333333;
+  --line-soft: #2b2b2b;
+  --line-strong: #444444;
+  --input-bg: rgb(255 255 255 / 0.07);
+  --menu-bg: #272727;
+  --composer-bg: #272727;
+  --user-bubble: #303030;
+  --code-bg: #202020;
+  --shadow: rgb(0 0 0 / 0.5);
+  --popup-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --composer-shadow: 0 4px 20px 4px var(--bg), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --control-ring: color-mix(in srgb, var(--fg) 40%, var(--bg));
+}
+body.vscode-light { color-scheme: light; }
+
+/* Neutral surfaces take a faint tint of the accent so the app reads as one color family. The amount is
+   small and scheme-aware (more on dark, where plain grey looks flat), and it follows the accent automatically.
+   The page background itself stays neutral: the desktop window paints its native title bar in exactly that color. */
+body.vscode-dark:not(.vscode-high-contrast):not(.vscode-high-contrast-light) {
+  --bg-alt: color-mix(in oklab, #272727, var(--brand) 4%);
+  --bg-panel: color-mix(in oklab, #272727, var(--brand) 4%);
+  --menu-bg: color-mix(in oklab, #272727, var(--brand) 4%);
+  --composer-bg: color-mix(in oklab, #272727, var(--brand) 4%);
+  --user-bubble: color-mix(in oklab, #303030, var(--brand) 6%);
+  --code-bg: color-mix(in oklab, #202020, var(--brand) 4%);
+  --hover: color-mix(in oklab, #333333, var(--brand) 8%);
+  --selected: color-mix(in oklab, #3a3a3a, var(--brand) 12%);
+}
+body:not(.vscode-dark):not(.vscode-high-contrast):not(.vscode-high-contrast-light) {
+  --user-bubble: color-mix(in oklab, #f2f2f2, var(--brand) 3%);
+  --code-bg: color-mix(in oklab, #f6f6f4, var(--brand) 2%);
+  --hover: color-mix(in oklab, #f0f0f0, var(--brand) 5%);
+  --selected: color-mix(in oklab, #ececec, var(--brand) 9%);
+}
+
+/* Components written against VS Code's variables follow the studio palette too (except in high contrast). */
+body:not(.vscode-high-contrast):not(.vscode-high-contrast-light) {
+  --vscode-foreground: var(--fg);
+  --vscode-descriptionForeground: var(--fg-dim);
+  --vscode-focusBorder: var(--control-ring);
+  --vscode-errorForeground: var(--error);
+  --vscode-editorWarning-foreground: var(--warn);
+  --vscode-textLink-foreground: var(--link);
+  --vscode-charts-green: var(--green);
+  --vscode-charts-purple: var(--purple);
+  --vscode-editor-background: var(--bg);
+  --vscode-sideBar-background: var(--bg-alt);
+  --vscode-widget-border: var(--line);
+  --vscode-widget-shadow: var(--shadow);
+  --vscode-panel-border: var(--line);
+  --vscode-menu-background: var(--menu-bg);
+  --vscode-menu-foreground: var(--fg);
+  --vscode-menu-border: var(--line);
+  --vscode-menu-selectionBackground: var(--hover);
+  --vscode-menu-selectionForeground: var(--fg);
+  --vscode-list-hoverBackground: var(--hover);
+  --vscode-list-inactiveSelectionBackground: var(--selected);
+  --vscode-input-background: var(--input-bg);
+  --vscode-input-foreground: var(--fg);
+  --vscode-input-border: var(--line);
+  --vscode-input-placeholderForeground: var(--fg-faint);
+  --vscode-dropdown-background: var(--menu-bg);
+  --vscode-editorWidget-background: var(--bg-panel);
+  --vscode-textCodeBlock-background: var(--code-bg);
+  --vscode-textPreformat-foreground: var(--fg);
+  --vscode-button-border: var(--line);
+  --vscode-checkbox-background: var(--input-bg);
+  --vscode-badge-background: var(--selected);
+  --vscode-badge-foreground: var(--fg);
+  --vscode-keybindingLabel-background: var(--surface-2);
+  --vscode-keybindingLabel-border: var(--line);
+  --vscode-scrollbarSlider-background: color-mix(in srgb, var(--fg) 14%, transparent);
+  --vscode-scrollbarSlider-hoverBackground: color-mix(in srgb, var(--fg) 24%, transparent);
+  --vscode-terminal-background: var(--bg-panel);
+  --vscode-terminal-foreground: var(--fg);
+  --vscode-editor-selectionBackground: color-mix(in srgb, var(--brand) 22%, transparent);
+  --vscode-font-family: var(--font-ui);
+}
+
+/* High contrast: the workbench's colors win. */
+body.vscode-high-contrast, body.vscode-high-contrast-light {
+  --bg: var(--vscode-editor-background);
+  --bg-alt: var(--bg);
+  --bg-panel: var(--bg);
+  --fg: var(--vscode-foreground);
+  --fg-dim: var(--vscode-descriptionForeground, var(--fg));
+  --link: var(--vscode-textLink-foreground, var(--fg));
+  --input-bg: var(--vscode-input-background, var(--bg));
+  --menu-bg: var(--vscode-menu-background, var(--bg));
+  --composer-bg: var(--input-bg);
+  --hover: var(--vscode-list-hoverBackground, transparent);
+  --selected: var(--vscode-list-inactiveSelectionBackground, var(--hover));
+}
+body.vscode-high-contrast { color-scheme: dark; }
+body.vscode-high-contrast-light { color-scheme: light; }
+body.vscode-high-contrast, body.vscode-high-contrast-light {
+  --line: var(--vscode-contrastBorder, currentColor);
+  --line-soft: var(--line);
+  --line-strong: var(--line);
+  --input-border: var(--line);
+  --control-border: var(--line);
+  --control-focus-border: var(--vscode-contrastActiveBorder, var(--line));
+  --control-ring: var(--control-focus-border);
+  --user-bubble: var(--input-bg);
+}
+
+/* Low-specificity defaults let compact controls keep their own dimensions. */
+:where(button, input, textarea, select) {
+  box-sizing: border-box;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+:where(button, input, textarea, select, summary, [role="button"]) { touch-action: manipulation; }
+:where(button) {
+  appearance: none;
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius-sm);
+  padding: 5px var(--control-gutter);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+:where(button:hover:not(:disabled)) { background: var(--surface-2); }
+:where(button:disabled, input:disabled, textarea:disabled, select:disabled) {
+  cursor: not-allowed;
+  opacity: var(--control-disabled-opacity);
+}
+:where(button, [role="button"], a, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--control-ring);
+  outline-offset: 2px;
+}
+:where(input:not([type]), input:is([type="text"], [type="password"], [type="email"], [type="number"], [type="search"], [type="url"], [type="tel"]), textarea) {
+  appearance: none;
+  min-width: 0;
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius);
+  padding: 6px var(--control-gutter);
+  background: var(--control-bg);
+  color: var(--input-fg);
+  box-shadow: none;
+  outline: none;
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+:where(input:not([type]), input:is([type="text"], [type="password"], [type="email"], [type="number"], [type="search"], [type="url"], [type="tel"]), textarea):focus {
+  border-color: var(--control-focus-border);
+  outline: none;
+  box-shadow: none;
+}
+:where(input, textarea)::placeholder { color: var(--vscode-input-placeholderForeground, var(--fg-dim)); opacity: 1; }
+:where(input, textarea)[aria-invalid="true"] { border-color: var(--error); }
+:where(input[type="number"]) { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { appearance: none; }
+
+/* Keep native semantics and keyboard behavior while drawing every surface. */
+input:is([type="checkbox"], [type="radio"]):not(.switch input) {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: 0 0 auto;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--control-bg);
+  color: var(--primary-fg);
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+input:is([type="checkbox"], [type="radio"]):not(.switch input):hover:not(:disabled) { border-color: var(--control-focus-border); }
+input:is([type="checkbox"], [type="radio"]):not(.switch input):is(:checked, :indeterminate) {
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+}
+input:is([type="checkbox"], [type="radio"]):not(.switch input)::before {
+  content: "";
+  display: block;
+  opacity: 0;
+}
+input[type="checkbox"]:not(.switch input)::before {
+  width: 8px;
+  height: 5px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-1px) rotate(-45deg);
+}
+input[type="checkbox"]:not(.switch input):indeterminate::before {
+  width: 8px;
+  height: 0;
+  border-left: 0;
+  transform: none;
+}
+input[type="radio"]:not(.switch input) { border-radius: 50%; }
+input[type="radio"]:not(.switch input)::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+input:is([type="checkbox"], [type="radio"]):not(.switch input):is(:checked, :indeterminate)::before { opacity: 1; }
+input:is([type="checkbox"], [type="radio"]):not(.switch input):focus-visible {
+  outline: 2px solid var(--control-ring);
+  outline-offset: 2px;
+}
+input:is([type="checkbox"], [type="radio"]):not(.switch input):disabled { cursor: not-allowed; }
+
+input[type="range"] { appearance: none; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; background: var(--line-strong); border-radius: var(--r-full); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 1px solid var(--primary-bg); border-radius: 50%; background: var(--primary-bg); box-shadow: 0 1px 2px var(--shadow); }
+input[type="range"]:focus-visible { outline: 2px solid var(--control-ring); outline-offset: 3px; border-radius: var(--r-sm); }
+input[type="range"]:disabled { cursor: not-allowed; }
+input[type="file"] { color: var(--fg-dim); max-width: 100%; }
+input[type="file"]::file-selector-button {
+  min-height: var(--control-height-sm);
+  margin-inline-end: 8px;
+  padding: 4px var(--control-gutter);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius-sm);
+  background: var(--control-bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+input[type="file"]:hover:not(:disabled)::file-selector-button { background: var(--surface-2); }
+input[type="file"]:focus-visible { outline: 2px solid var(--control-ring); outline-offset: 2px; border-radius: var(--control-radius-sm); }
+input[type="file"]:disabled::file-selector-button { cursor: not-allowed; }
+input[type="color"] { appearance: none; width: 32px; height: 28px; padding: 3px; border: 1px solid var(--input-border); border-radius: var(--control-radius-sm); background: var(--control-bg); cursor: pointer; }
+input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+:where(summary) { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+:where(summary)::before {
+  content: ""; display: inline-block; width: 5px; height: 5px;
+  margin: 0 8px 1px 2px; border-right: 1.25px solid currentColor; border-bottom: 1.25px solid currentColor;
+  transform: rotate(-45deg); transition: transform var(--dur-1) var(--ease);
+}
+:where(details[open] > summary)::before { transform: translateY(-1px) rotate(45deg); }
+svg { flex-shrink: 0; }
+::selection { background: var(--vscode-editor-selectionBackground, #80808055); }
+
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (forced-colors: active) {
+  :root { --control-ring: Highlight; --control-focus-border: Highlight; --input-border: ButtonBorder; --control-border: ButtonBorder; }
+  input:is([type="checkbox"], [type="radio"]):not(.switch input):is(:checked, :indeterminate) { forced-color-adjust: none; color: HighlightText; background: Highlight; border-color: Highlight; }
+  input[type="range"]::-webkit-slider-runnable-track { background: ButtonText; forced-color-adjust: none; }
+  input[type="range"]::-webkit-slider-thumb { background: Highlight; border-color: Highlight; forced-color-adjust: none; }
+}

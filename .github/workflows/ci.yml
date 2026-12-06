@@ -13,9 +13,15 @@ on:
   pull_request:
     branches: [main, develop]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/vscode
     strategy:
       matrix:
         node-version: [20, 22]
@@ -92,6 +98,9 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/vscode
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -104,8 +113,76 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: pnpm run check-types
       - run: pnpm run lint
-      - run: pnpm exec vitest run src/integrations/hooksRunner.test.ts src/integrations/hookConsent.test.ts src/integrations/mcpClient.test.ts src/integrations/gitSync.test.ts src/runtimeInstaller.test.ts src/runtimeDeps.test.ts src/agent/evaluations.test.ts src/stores/fileMutations.test.ts src/stores/recovery.test.ts src/agent/execution.test.ts src/agent/provider/deadlines.test.ts src/agent/tools/pty.integration.test.ts src/integrations/worktrees.test.ts src/worker/worker.test.ts
+      - run: pnpm exec vitest run ../../packages/core/src/integrations/hooksRunner.test.ts ../../packages/core/src/integrations/hookConsent.test.ts ../../packages/core/src/integrations/mcpClient.test.ts ../../packages/core/src/integrations/gitSync.test.ts ../../packages/core/src/runtimeInstaller.test.ts ../../packages/core/src/runtimeDeps.test.ts ../../packages/core/src/agent/evaluations.test.ts ../../packages/core/src/stores/fileMutations.test.ts ../../packages/core/src/stores/recovery.test.ts ../../packages/core/src/agent/execution.test.ts ../../packages/core/src/agent/provider/deadlines.test.ts ../../packages/core/src/agent/tools/pty.integration.test.ts ../../packages/core/src/integrations/worktrees.test.ts ../../packages/core/src/worker/worker.test.ts
       - run: pnpm run test:worker
+
+  desktop-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - run: pnpm --filter @opencursor/desktop run check-types
+      - run: pnpm --filter @opencursor/desktop run test:smoke
+      - run: pnpm package:desktop
+
+  # Full core + UI unit suite on Windows (the primary platform). Tests that only make sense elsewhere
+  # gate themselves, so this job must pass; the browser suite stays on the Linux job.
+  unit-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - name: Unit tests (core + UI, no browser suite)
+        run: pnpm run test:unit
+
+  desktop-unit-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - name: Desktop unit tests (vitest)
+        run: pnpm --filter @opencursor/desktop run test:unit
+
+  # Every workspace package that defines check-types / lint (today: ui, desktop and the extension for types; the extension for lint).
+  workspace-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
+      - run: pnpm check-types
+      - run: pnpm lint
 
   security-scan:
     runs-on: ubuntu-latest
@@ -117,7 +194,7 @@ jobs:
           node-version: 22
 
       - name: Test security scanner
-        run: node --test scripts/check-secrets.test.mjs
+        run: node --test apps/vscode/scripts/check-secrets.test.mjs
 
       - name: Check for leaked secrets
-        run: node scripts/check-secrets.mjs
+        run: node apps/vscode/scripts/check-secrets.mjs

@@ -1,0 +1,8 @@
+{
+  "name": "@opencursor/host",
+  "version": "0.2.2",
+  "private": true,
+  "main": "index.js",
+  "types": "index.d.ts",
+  "devDependencies": { "@types/vscode": "~1.96.0" }
+}

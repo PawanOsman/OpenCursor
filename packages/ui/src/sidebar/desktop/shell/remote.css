@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/* SSH workspaces: folder browser dialog and the connection chip. */
+.modal-card.dk-remote-browser { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.dk-remote-state { display: flex; flex-direction: column; gap: 10px; padding: 8px 2px; font-size: 13px; line-height: 1.5; }
+.dk-remote-state.is-error { color: var(--error, #e06c75); }
+.dk-remote-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.dk-remote-path { display: flex; gap: 6px; }
+.dk-remote-path input { flex: 1 1 auto; min-width: 0; font-family: var(--vscode-editor-font-family, monospace); }
+.dk-remote-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.dk-remote-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; font-size: 12px; }
+.dk-remote-crumb { background: none; border: 0; color: var(--fg-dim, inherit); padding: 2px 5px; border-radius: 5px; cursor: pointer; font: inherit; }
+.dk-remote-crumb:not(:first-child)::before { content: "/"; margin-right: 6px; opacity: .5; }
+.dk-remote-crumb:hover { background: var(--hover); color: var(--fg, inherit); }
+.dk-remote-crumb[aria-current="page"] { color: var(--fg, inherit); font-weight: 600; }
+.dk-remote-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg-dim, inherit); }
+.dk-remote-list { flex: 1 1 auto; min-height: 160px; max-height: 340px; overflow: auto; border: 1px solid var(--border-soft, var(--line)); border-radius: 10px; padding: 4px; display: flex; flex-direction: column; }
+.dk-remote-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; border-radius: 6px; cursor: pointer; }
+.dk-remote-item:hover { background: var(--hover); }
+.dk-remote-item.selected { background: color-mix(in srgb, var(--accent, #4d8cf5) 22%, transparent); }
+.dk-remote-item.is-file { opacity: .65; cursor: default; }
+.dk-remote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-remote-empty { padding: 14px; text-align: center; font-size: 12px; color: var(--fg-dim, inherit); }
+.dk-remote-note { font-size: 12px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); }
+.dk-remote-note.is-error { color: var(--error, #e06c75); border-color: color-mix(in srgb, var(--error, #e06c75) 35%, transparent); }
+.dk-remote-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dk-remote-new { display: flex; gap: 6px; align-items: center; }
+
+.dk-remote-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border-soft, var(--line)); background: none; color: var(--fg-dim, inherit); font: inherit; font-size: 11.5px; cursor: pointer; max-width: 220px; }
+.dk-remote-chip:hover { background: var(--hover); }
+.dk-remote-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-remote-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; background: var(--fg-dim, #888); }
+.dk-remote-chip[data-status="connected"] .dk-remote-dot { background: var(--green, #3fb950); }
+.dk-remote-chip[data-status="connecting"] .dk-remote-dot, .dk-remote-chip[data-status="reconnecting"] .dk-remote-dot { background: var(--warn, #d29922); animation: dk-remote-pulse 1.2s ease-in-out infinite; }
+.dk-remote-chip[data-status="failed"] .dk-remote-dot { background: var(--error, #e06c75); }
+@keyframes dk-remote-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dk-remote-dot { animation: none !important; } }

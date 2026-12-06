@@ -1,0 +1,212 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/*
+ * Main-window prompt host: input, pick, confirm and the read-only text viewer. Sits above the Settings dialog (z-index 1100).
+ * The selector is more specific than .modal-overlay (z-index 100, in sidebar.css, which can land later in the bundle).
+ */
+.modal-overlay.dk-prompt-overlay[data-host-prompt] {
+	z-index: 1200;
+}
+.modal-card.dk-prompt {
+	max-width: 460px;
+	width: calc(100% - 40px);
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100vh - 48px);
+	outline: none;
+}
+.modal-card.dk-prompt.is-wide {
+	max-width: none;
+	width: min(960px, calc(100vw - 48px));
+	height: min(720px, calc(100vh - 48px));
+}
+.dk-prompt-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-4);
+	margin-bottom: var(--sp-4);
+}
+.dk-prompt-title {
+	margin: 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* Long messages and details scroll inside the card: the buttons below stay on screen. */
+.dk-prompt-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	margin-bottom: var(--sp-7);
+}
+.dk-prompt-form {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+.dk-prompt .modal-actions {
+	flex: none;
+	flex-wrap: wrap;
+}
+.dk-prompt .modal-actions > button {
+	flex: 0 0 auto;
+	max-width: 100%;
+	min-width: 72px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.dk-prompt .modal-actions.is-stacked {
+	flex-direction: column;
+	align-items: stretch;
+}
+.dk-prompt-message {
+	margin: 0 0 var(--sp-3);
+	font-size: var(--fs-md);
+	line-height: var(--lh-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.dk-prompt-message.is-error {
+	color: var(--error);
+}
+.dk-prompt-hint {
+	margin: 0 0 var(--sp-5);
+	font-size: var(--fs-sm);
+	color: var(--fg-dim);
+	line-height: var(--lh-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.dk-prompt-body .dk-prompt-hint {
+	margin-bottom: 0;
+}
+.dk-prompt-field {
+	display: flex;
+	overflow-wrap: anywhere;
+	flex-direction: column;
+	gap: var(--sp-3);
+	font-size: var(--fs-md);
+	color: var(--fg-dim);
+	margin-bottom: var(--sp-5);
+}
+.dk-prompt-input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: var(--control-height-sm);
+	padding: var(--sp-3) var(--sp-5);
+	background: var(--surface-2);
+	color: var(--fg);
+	border: 1px solid var(--line);
+	border-radius: var(--control-radius);
+	font: inherit;
+}
+.dk-prompt-input:focus {
+	outline: none;
+	border-color: var(--line-strong);
+}
+.dk-prompt-error {
+	color: var(--error);
+	font-size: var(--fs-sm);
+	margin-bottom: var(--sp-5);
+}
+.dk-prompt-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: 46vh;
+	overflow: auto;
+	margin-bottom: var(--sp-6);
+}
+.dk-prompt-item {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--sp-5);
+	padding: var(--sp-3) var(--sp-4);
+	border-radius: var(--control-radius);
+	cursor: pointer;
+	font-size: var(--fs-md);
+}
+.dk-prompt-item:hover,
+.dk-prompt-item.selected {
+	background: var(--hover);
+}
+.dk-prompt-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+.dk-prompt-desc {
+	font-size: var(--fs-sm);
+	color: var(--fg-dim);
+	overflow-wrap: anywhere;
+}
+.dk-viewer-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-4);
+	margin-bottom: var(--sp-4);
+	font-size: var(--fs-sm);
+	color: var(--fg-dim);
+}
+.dk-viewer-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	margin-bottom: var(--sp-6);
+	border: 1px solid var(--line);
+	border-radius: var(--control-radius);
+	background: var(--surface-2);
+	font-family: var(--mono);
+	font-size: 12.5px;
+	line-height: 18px;
+}
+.dk-viewer-body {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	min-width: 100%;
+	width: max-content;
+}
+/* The revealed range. */
+.dk-viewer-mark {
+	position: absolute;
+	left: 0;
+	right: 0;
+	background: var(--accent-weak, color-mix(in srgb, var(--accent, #4c8dff) 22%, transparent));
+	border-left: 2px solid var(--accent, #4c8dff);
+	pointer-events: none;
+}
+.dk-viewer-scroll pre {
+	margin: 0;
+	padding: var(--sp-3) var(--sp-4);
+	font: inherit;
+}
+.dk-viewer-gutter {
+	position: sticky;
+	left: 0;
+	flex: 0 0 auto;
+	text-align: right;
+	color: var(--fg-dim);
+	user-select: none;
+	background: var(--surface-2);
+	border-right: 1px solid var(--line);
+}
+.dk-viewer-code {
+	flex: 1 0 auto;
+	white-space: pre;
+	tab-size: 4;
+}

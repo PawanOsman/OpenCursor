@@ -1,0 +1,95 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/* Sidebar drag-and-drop ordering (folder groups, pinned chats) and inline rename. Only our tokens. */
+
+/* Drag feedback: rows slide to make room (the owner sets --dk-shift), the dragged row lifts. The drop-before / drop-after classes
+   stay on the target for tests and assistive tooling; the slide is the visual indicator. */
+.dk-thread-wrap[data-flip-id],
+.dk-group[data-flip-id] {
+	translate: 0 var(--dk-shift, 0px);
+	transition: translate 140ms cubic-bezier(0.2, 0, 0, 1);
+	will-change: translate;
+}
+.dk-thread-wrap.is-dragging,
+.dk-group.is-dragging {
+	position: relative;
+	z-index: 3;
+	opacity: 0.5;
+	border-radius: var(--r-md, 6px);
+}
+
+/* No line or outline marks the drop spot: the rows slide apart to show where the dragged one will land. */
+
+/* Inline rename. */
+.dk-thread-editing {
+	cursor: text;
+}
+.dk-rename-input {
+	flex: 1;
+	min-width: 0;
+	height: 24px;
+	padding: 0 var(--sp-3);
+	border: 1px solid var(--accent);
+	border-radius: var(--r-sm, 4px);
+	background: var(--surface-1, var(--bg));
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--fs-base);
+	outline: none;
+}
+.dk-title .dk-rename-input,
+.dk-title-rename .dk-rename-input {
+	height: 28px;
+	font-size: inherit;
+	font-weight: inherit;
+}
+.dk-title-rename {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	min-width: 0;
+}
+.dk-title-edit {
+	flex: 0 0 auto;
+	opacity: 0;
+}
+.dk-titlebar:hover .dk-title-edit,
+.dk-title-edit:focus-visible {
+	opacity: 1;
+}
+
+/* Visually hidden live region for drag announcements. */
+.dk-sr-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.dk-thread-wrap[data-flip-id],
+	.dk-group[data-flip-id] {
+		transition: none;
+	}
+	.dk-thread-wrap.is-dragging,
+	.dk-group.is-dragging {
+		scale: none;
+	}
+}
+
+.dk-rename-input.dk-title-input {
+	flex: 1 1 auto;
+	max-width: 420px;
+	height: 28px;
+	font-size: var(--fs-md, var(--fs-base));
+	font-weight: 600;
+}

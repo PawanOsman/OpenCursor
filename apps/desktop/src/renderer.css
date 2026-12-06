@@ -1,0 +1,53 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+@import "./theme.css";
+.desktop-shell { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.desktop-body { flex: 1; min-height: 0; }
+.desktop-body > .dk-frame { height: 100%; }
+.desktop-error { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: var(--error-weak); color: var(--error); font-size: 12px; overflow-wrap: anywhere; }
+.desktop-error button { color: inherit; background: transparent; border: 1px solid var(--error-line); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+/* Remote access: "in use elsewhere" cover and the web view's folder picker. */
+.view-inactive { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); -webkit-app-region: no-drag; }
+.view-inactive.is-picker { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.view-inactive-card { display: flex; flex-direction: column; gap: 12px; width: min(440px, 100%); padding: 22px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--surface-2, var(--bg)); color: var(--fg); box-shadow: 0 12px 40px rgba(0, 0, 0, .25); }
+.view-inactive-title { font-size: 15px; font-weight: 600; }
+.view-inactive-desc { font-size: var(--fs-sm, 12px); color: var(--fg-dim); line-height: 1.5; }
+.view-inactive-error { font-size: var(--fs-sm, 12px); color: var(--error); overflow-wrap: anywhere; }
+.view-btn { align-self: flex-end; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-sm, 6px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm, 12px); cursor: pointer; }
+.view-btn:hover:not(:disabled) { background: var(--hover); }
+.view-btn:disabled { opacity: .5; cursor: default; }
+.view-btn.is-primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.view-btn.is-primary:hover:not(:disabled) { background: var(--fg); opacity: .9; }
+.view-chip { padding: 3px 9px; border: 1px solid var(--line-soft, var(--line)); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg-dim); font: inherit; font-size: var(--fs-xs, 11px); cursor: pointer; }
+.view-chip:hover { background: var(--hover); color: var(--fg); }
+.folder-picker { width: min(620px, 100%); height: min(560px, calc(100vh - 48px)); }
+.folder-picker-path { display: flex; gap: 6px; }
+.folder-picker-path .view-btn { align-self: auto; }
+.folder-picker-input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-sm, 6px); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--fs-sm, 12px); font-family: var(--mono, monospace); }
+.folder-picker-roots { display: flex; flex-wrap: wrap; gap: 6px; }
+.folder-picker-list { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line-soft, var(--line)); border-radius: var(--r-sm, 6px); }
+.folder-picker-list button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm, 12px); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-picker-list button:hover, .folder-picker-list button:focus-visible { background: var(--hover); }
+.folder-picker-empty { padding: 8px; color: var(--fg-faint, var(--fg-dim)); font-size: var(--fs-sm, 12px); }
+.folder-picker-actions { display: flex; align-items: center; gap: 8px; }
+.folder-picker-actions .view-btn { align-self: auto; }
+.folder-picker-current { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs, 11px); color: var(--fg-dim); font-family: var(--mono, monospace); }
+
+/* Phones (web view): overlays use the whole screen, rows are big enough for a finger. */
+@media (max-width: 560px) {
+  .view-inactive { padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+  .view-inactive-card { padding: 18px; }
+  .folder-picker { height: 100%; }
+}
+@media (pointer: coarse) {
+  .folder-picker-list button { padding: 11px 10px; }
+  .view-btn { min-height: 38px; }
+  .view-chip { padding: 7px 12px; }
+}

@@ -1,0 +1,1133 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+@import "./desktop/desktop-common.css";
+@import "./desktop/dock/dock.css";
+@import "./desktop/sidebar-order.css";
+@import "./desktop/panes/panes-files.css";
+@import "./desktop/panes/panes-term.css";
+
+/* Desktop window frame: chrome bar on top, sessions sidebar + workbench (chat and pane dock) below. */
+.dk-frame {
+	--dk-chrome-h: 46px;
+	--dk-pane-head-h: 40px;
+	display: flex;
+	flex-direction: row;
+	height: 100%;
+	min-height: 0;
+	background: var(--bg);
+	color: var(--fg);
+}
+.dk-main-col {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+.dk-body {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.dk-icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	position: relative;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--nav-icon);
+	cursor: pointer;
+	transition: background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.dk-icon-btn:hover:not(:disabled) {
+	background: var(--hover);
+	color: var(--fg);
+}
+.dk-icon-btn:focus-visible,
+.dk-nav-item:focus-visible,
+.dk-thread:focus-visible,
+.dk-group-label:focus-visible,
+.dk-pill:focus-visible,
+.dk-ctx:focus-visible,
+.dk-env-pill:focus-visible {
+	outline: 2px solid var(--control-ring);
+	outline-offset: -2px;
+}
+.dk-icon-btn:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.dk-icon-btn[aria-pressed="true"] {
+	color: var(--fg);
+	background: var(--selected);
+}
+
+/* Chrome bar: the drag area of the window. The OS draws the caption buttons over its right edge. */
+.dk-chrome {
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+	gap: var(--sp-4);
+	height: var(--dk-chrome-h);
+	/* Room for the OS caption buttons: the width outside the title bar overlay (they keep their physical size when the page is zoomed). */
+	padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 150px))) 0 var(--sp-4);
+	background: var(--bg);
+	-webkit-app-region: drag;
+	user-select: none;
+}
+/* In a browser (Remote access) there are no OS caption buttons to make room for. */
+html[data-web] .dk-chrome { padding-right: var(--sp-4); }
+.dk-chrome button,
+.dk-chrome .more-menu,
+.dk-chrome .more-menu-wrap,
+.dk-chrome [role="toolbar"] {
+	-webkit-app-region: no-drag;
+}
+.dk-chrome .more-menu {
+	z-index: 1000;
+	left: 0;
+	right: auto;
+}
+.dk-chrome-lead {
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+	gap: 2px;
+}
+.dk-titlebar {
+	display: flex;
+	align-items: center;
+	flex: 1;
+	min-width: 0;
+	gap: var(--sp-3);
+	padding-left: var(--sp-6);
+}
+.dk-chrome-lead + .dk-titlebar {
+	padding-left: 0;
+}
+.dk-title {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg);
+	font-size: var(--fs-lg);
+	font-weight: 500;
+}
+.dk-spacer {
+	flex: 1 1 0;
+	min-width: 0;
+}
+.dk-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-3);
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 28px;
+	padding: 0 var(--sp-5);
+	border: 0;
+	border-radius: var(--r-full);
+	background: transparent;
+	color: var(--fg-dim);
+	font: inherit;
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.dk-pill:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+.dk-pill svg {
+	flex: 0 0 auto;
+}
+.dk-folder-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 160px;
+}
+.dk-branch {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-2);
+	flex: 0 1 auto;
+	min-width: 0;
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+}
+.dk-branch span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 140px;
+}
+.dk-chip.elevated {
+	border-color: var(--warn-line);
+	background: var(--warn-weak);
+	color: var(--warn);
+	cursor: default;
+}
+.dk-ctx {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-3);
+	height: 30px;
+	padding: 0 var(--sp-4);
+	border: 0;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--fg-dim);
+	font-family: var(--mono);
+	font-size: var(--fs-sm);
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+.dk-ctx:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+.dk-ctx-pop {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+}
+.dk-pop-title {
+	font-weight: 600;
+}
+.dk-bar {
+	display: block;
+	width: 100%;
+	height: 6px;
+	border-radius: var(--r-full);
+	background: var(--surface-3);
+	overflow: hidden;
+}
+.dk-bar > span {
+	display: block;
+	height: 100%;
+	background: var(--brand);
+}
+.dk-toggles {
+	display: flex;
+	align-items: center;
+	flex: 0 0 auto;
+	gap: 2px;
+}
+.dk-sep {
+	width: 1px;
+	height: 16px;
+	margin: 0 var(--sp-2);
+	background: var(--line-soft);
+}
+.dk-badge {
+	position: absolute;
+	top: 1px;
+	right: 0;
+	min-width: 14px;
+	height: 14px;
+	padding: 0 3px;
+	border-radius: var(--r-full);
+	background: var(--brand);
+	color: var(--brand-fg);
+	font-size: var(--fs-2xs);
+	font-weight: 600;
+	line-height: 14px;
+	text-align: center;
+}
+
+/* Sessions sidebar */
+.dk-sidebar-slot {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg-alt);
+	border-right: 1px solid var(--line-soft);
+	flex: 0 0 auto;
+	min-height: 0;
+}
+.dk-sidebar {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+.dk-resize {
+	position: absolute;
+	top: 0;
+	right: -3px;
+	bottom: 0;
+	width: 6px;
+	z-index: 3;
+	cursor: col-resize;
+	outline: none;
+}
+.dk-resize::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 2px;
+	width: 2px;
+	background: transparent;
+	transition: background var(--dur-1) var(--ease);
+}
+.dk-resize:hover::after,
+.dk-resize:focus-visible::after {
+	background: var(--accent-line);
+}
+.dk-scrim {
+	position: absolute;
+	inset: 0;
+	z-index: 29;
+	border: 0;
+	background: rgba(0, 0, 0, 0.4);
+	cursor: default;
+}
+.dk-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--sp-2) var(--sp-5) var(--sp-4);
+}
+.dk-nav-item {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-6);
+	width: 100%;
+	min-height: 38px;
+	padding: var(--sp-3) var(--sp-5);
+	border: 0;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--nav-fg);
+	font: inherit;
+	font-size: var(--fs-lg);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--dur-1) var(--ease);
+}
+.dk-nav-item svg,
+.dk-thread svg {
+	flex: 0 0 auto;
+	color: var(--nav-icon);
+}
+.dk-nav-item:hover {
+	background: var(--hover);
+}
+.dk-nav-item span {
+	flex: 1;
+}
+.dk-nav-key {
+	color: var(--fg-faint);
+	font: inherit;
+	font-size: var(--fs-xs);
+}
+.dk-threads-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: var(--sp-8) var(--sp-5) var(--sp-2) calc(var(--sp-5) + var(--sp-5));
+}
+.dk-threads-title {
+	color: var(--nav-fg-muted);
+	font-size: var(--fs-base);
+	font-weight: 400;
+}
+.dk-threads {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: var(--sp-2) var(--sp-5) var(--sp-6);
+}
+.dk-group + .dk-group {
+	margin-top: var(--sp-6);
+}
+.dk-group-label {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	width: 100%;
+	margin: 0 0 var(--sp-2);
+	padding: var(--sp-2) var(--sp-5);
+	border: 0;
+	border-radius: var(--r-sm);
+	background: transparent;
+	color: var(--nav-fg-muted);
+	font: inherit;
+	font-size: var(--fs-sm);
+	font-weight: 500;
+	text-align: left;
+	cursor: pointer;
+}
+.dk-group-label:hover {
+	color: var(--fg);
+}
+.dk-group-count {
+	margin-left: auto;
+	color: var(--fg-faint);
+	font-weight: 400;
+}
+:root { --thread-gap: 3px; }
+.dk-thread-wrap {
+	position: relative;
+	display: flex;
+	align-items: center;
+	border-radius: var(--r-md);
+	transition: background-color var(--dur-1) var(--ease);
+}
+/* A small space between conversations, so tinted and selected rows do not run into each other. */
+.dk-thread-wrap + .dk-thread-wrap {
+	margin-top: var(--thread-gap);
+}
+.dk-thread-wrap:hover,
+.dk-thread-wrap.menu-open {
+	background: var(--hover);
+}
+.dk-thread-wrap.active {
+	background: var(--selected);
+}
+/* Conversations that need a look carry a tone: working (accent), waiting for an answer (amber), finished unseen (green), failed unseen (red).
+   The rest of the list stays plain, and opening a conversation clears its flag. */
+.dk-thread-wrap[data-state] {
+	--tone: var(--fg-dim);
+	background: color-mix(in srgb, var(--tone) 9%, transparent);
+}
+.dk-thread-wrap[data-state="working"] { --tone: var(--brand); }
+.dk-thread-wrap[data-state="input"] { --tone: var(--warn); }
+.dk-thread-wrap[data-state="done"] { --tone: var(--green); }
+.dk-thread-wrap[data-state="error"] { --tone: var(--error); }
+.dk-thread-wrap[data-state]:hover,
+.dk-thread-wrap[data-state].menu-open {
+	background: color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.dk-thread-wrap[data-state].active {
+	background: color-mix(in srgb, var(--tone) 12%, var(--selected));
+}
+.dk-thread-wrap[data-state="input"] .dk-thread-title,
+.dk-thread-wrap[data-state="done"] .dk-thread-title,
+.dk-thread-wrap[data-state="error"] .dk-thread-title {
+	color: var(--fg);
+	font-weight: 600;
+}
+.dk-thread-flag {
+	display: inline-flex;
+	flex: none;
+	color: var(--tone);
+}
+.dk-thread-wrap[data-state="working"] .dk-thread-spin { border-top-color: var(--brand); }
+.dk-thread {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-5);
+	flex: 1;
+	min-width: 0;
+	min-height: 36px;
+	padding: var(--sp-3) var(--sp-5);
+	border: 0;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--nav-fg);
+	font: inherit;
+	font-size: var(--fs-base);
+	text-align: left;
+	cursor: pointer;
+}
+.dk-thread-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-thread-meta {
+	flex: 0 0 auto;
+	color: var(--fg-faint);
+	font-size: var(--fs-xs);
+}
+.dk-thread-more {
+	position: absolute;
+	right: 3px;
+	width: 28px;
+	height: 28px;
+	opacity: 0;
+	background: transparent;
+}
+.dk-thread-wrap:hover .dk-thread-more,
+.dk-thread-wrap.menu-open .dk-thread-more,
+.dk-thread-more:focus-visible {
+	opacity: 1;
+}
+.dk-thread-wrap:hover .dk-thread-meta,
+.dk-thread-wrap.menu-open .dk-thread-meta {
+	visibility: hidden;
+}
+.dk-thread-spin {
+	width: 14px;
+	height: 14px;
+	flex: 0 0 auto;
+}
+/* Folder groups: header with name, count, running dot and hover actions. */
+.dk-group-head {
+	position: relative;
+}
+.dk-folder-label {
+	margin-bottom: var(--sp-2);
+	padding-right: 56px;
+}
+.dk-folder-label > svg {
+	flex: 0 0 auto;
+}
+.dk-folder-title {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-folder-label .dk-group-count {
+	position: absolute;
+	right: var(--sp-5);
+}
+.dk-folder-head.current .dk-folder-label {
+	color: var(--fg);
+}
+.dk-folder-head.current .dk-folder-label > svg:nth-of-type(2) {
+	color: var(--link);
+}
+.dk-folder-head.missing .dk-folder-label {
+	opacity: 0.6;
+}
+.dk-folder-dot {
+	flex: 0 0 auto;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--brand);
+}
+.dk-folder-add,
+.dk-folder-more {
+	position: absolute;
+	top: -2px;
+	width: 26px;
+	height: 26px;
+	opacity: 0;
+	background: transparent;
+}
+.dk-folder-add {
+	right: 28px;
+}
+.dk-folder-more {
+	right: 2px;
+}
+.dk-folder-head:hover .dk-folder-add,
+.dk-folder-head:hover .dk-folder-more,
+.dk-folder-head.menu-open .dk-folder-add,
+.dk-folder-head.menu-open .dk-folder-more,
+.dk-folder-add:focus-visible,
+.dk-folder-more:focus-visible {
+	opacity: 1;
+}
+.dk-folder-head:hover .dk-group-count,
+.dk-folder-head.menu-open .dk-group-count {
+	visibility: hidden;
+}
+.dk-folder.is-missing .dk-thread {
+	opacity: 0.6;
+}
+.dk-folder-empty {
+	padding: var(--sp-2) var(--sp-5) var(--sp-3) var(--sp-8);
+	color: var(--fg-faint);
+	font-size: var(--fs-sm);
+}
+.dk-folder-more-rows {
+	width: 100%;
+	min-height: 26px;
+	padding: var(--sp-2) var(--sp-5) var(--sp-2) var(--sp-8);
+	border: 0;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--fg-faint);
+	font: inherit;
+	font-size: var(--fs-sm);
+	text-align: left;
+	cursor: pointer;
+}
+.dk-folder-more-rows:hover {
+	background: var(--surface-2);
+	color: var(--fg-dim);
+}
+.dk-folder-more-rows:focus-visible {
+	outline: 1px solid var(--focus);
+}
+.dk-thread-chip {
+	flex: 0 1 auto;
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg-faint);
+	font-size: var(--fs-xs);
+}
+.dk-thread-wrap:hover .dk-thread-chip,
+.dk-thread-wrap.menu-open .dk-thread-chip {
+	visibility: hidden;
+}
+.dk-sidebar[aria-busy="true"] .dk-thread {
+	cursor: progress;
+}
+.dk-thread[aria-busy="true"] {
+	opacity: 0.7;
+}
+/* While the app rebinds to another folder the composer cannot send. */
+.dk-chat[data-switching] .composer {
+	opacity: 0.6;
+	pointer-events: none;
+}
+.dk-chat {
+	position: relative;
+}
+.dk-toast {
+	position: absolute;
+	left: 50%;
+	bottom: 112px;
+	z-index: 30;
+	transform: translateX(-50%);
+	max-width: min(520px, calc(100% - 32px));
+	padding: var(--sp-5) var(--sp-8);
+	border: 0;
+	border-radius: var(--r-lg);
+	background: var(--menu-bg);
+	color: var(--fg);
+	font-size: var(--fs-sm);
+	box-shadow: var(--popup-shadow);
+	pointer-events: none;
+}
+.dk-toast.error {
+	border-color: var(--error-line);
+	color: var(--error);
+}
+.dk-empty {
+	padding: var(--sp-5);
+	color: var(--fg-dim);
+	font-size: var(--fs-md);
+}
+.dk-sidebar-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-4);
+	padding: var(--sp-5) var(--sp-5) var(--sp-6) var(--sp-7);
+}
+.dk-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-5);
+	min-width: 0;
+}
+.dk-brand img {
+	width: 30px;
+	height: 30px;
+	border-radius: 9px;
+}
+.dk-brand-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-4);
+	padding: var(--sp-5) var(--sp-5) var(--sp-5) var(--sp-8);
+}
+.dk-brand-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg);
+	font-family: var(--font-heading);
+	font-size: 21px;
+	font-weight: 600;
+	letter-spacing: -0.015em;
+}
+.dk-profile {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-5);
+	min-width: 0;
+}
+.dk-avatar {
+	display: inline-grid;
+	place-items: center;
+	flex: 0 0 auto;
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	background: var(--brand-weak);
+	overflow: hidden;
+}
+.dk-avatar img {
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+}
+.dk-profile-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.3;
+}
+.dk-profile-name {
+	color: var(--fg);
+	font-size: var(--fs-base);
+	font-weight: 600;
+}
+.dk-profile-sub {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+}
+
+.dk-chat .more-menu {
+	z-index: 50;
+}
+.btn-ghost.dk-danger {
+	color: var(--error);
+}
+
+/* Shared small controls (panes use these as they are). */
+.dk-ellipsis {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-muted {
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+}
+.dk-chip,
+.dk-link {
+	padding: 4px 10px;
+	border: 0;
+	border-radius: var(--r-full);
+	background: var(--surface-2);
+	color: var(--fg-dim);
+	font: inherit;
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.dk-chip:hover,
+.dk-link:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+.dk-link {
+	align-self: flex-start;
+	margin-top: var(--sp-2);
+	border: 0;
+	padding: 2px 0;
+}
+
+/* Environment pills above the composer of a new chat. */
+.dk-env-pills {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--sp-3);
+	padding: 0 var(--sp-7) var(--sp-3);
+}
+.dk-env-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-3);
+	max-width: 100%;
+	height: 30px;
+	padding: 0 var(--sp-6);
+	border: 0;
+	border-radius: var(--r-full);
+	background: var(--surface-2);
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.dk-env-pill:hover {
+	background: var(--hover);
+}
+.dk-env-pill svg {
+	flex: 0 0 auto;
+	color: var(--fg-dim);
+}
+.dk-env-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 220px;
+}
+
+@media (max-width: 900px) {
+	.dk-folder-name,
+	.dk-branch {
+		display: none;
+	}
+}
+@media (max-width: 760px) {
+	.dk-frame[data-narrow] .dk-sidebar-slot {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		z-index: 30;
+		max-width: 85%;
+		box-shadow: var(--el-3);
+	}
+	.dk-ctx span {
+		display: none;
+	}
+}
+
+/* Full-window overlays must receive clicks in the strip where the chrome bar drags the window. */
+.modal-overlay,
+.history-overlay,
+[data-dk-overlay] {
+	-webkit-app-region: no-drag;
+}
+
+/* Settings dialog: the settings page runs in an iframe inside a modal card. */
+/* The native minimize/maximize/close buttons are drawn above all page content, so the dialog is laid out below that strip. */
+.dk-settings-overlay {
+	z-index: 1100;
+	box-sizing: border-box;
+	padding-top: env(titlebar-area-height, 0px);
+}
+.dk-settings-card.modal-card {
+	display: flex;
+	flex-direction: column;
+	width: min(1120px, calc(100vw - 48px));
+	max-width: none;
+	height: min(780px, calc(100vh - 48px - env(titlebar-area-height, 0px)));
+	padding: 0;
+	overflow: hidden;
+}
+.dk-settings-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex: 0 0 auto;
+	gap: var(--sp-4);
+	padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-8);
+	border-bottom: 1px solid var(--line-soft);
+}
+.dk-settings-title {
+	font-family: var(--font-heading);
+	font-size: var(--fs-xl);
+	font-weight: 600;
+}
+.dk-settings-frame {
+	flex: 1 1 auto;
+	min-height: 0;
+	width: 100%;
+	border: 0;
+	background: var(--bg);
+}
+.dk-settings-fail {
+	flex: 0 0 auto;
+	padding: var(--sp-3) var(--sp-6);
+	border-top: 1px solid var(--line-soft);
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+}
+.dk-sr-sentinel {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	opacity: 0;
+	pointer-events: none;
+}
+.dk-settings-overlay[data-state="closing"] {
+	pointer-events: none;
+	animation: fade-in var(--dur-2) var(--ease) reverse forwards;
+}
+.dk-settings-overlay[data-state="closing"] .dk-settings-card {
+	animation: modal-in var(--dur-2) var(--ease) reverse forwards;
+}
+@media (max-width: 720px) {
+	.dk-settings-card.modal-card {
+		width: 100vw;
+		height: calc(100vh - env(titlebar-area-height, 0px));
+		border: 0;
+		border-radius: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.dk-settings-overlay,
+	.dk-settings-card.modal-card {
+		animation: none;
+	}
+}
+
+/* Details column between the chat and the pane dock. */
+.dk-details {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 auto;
+	width: 272px;
+	gap: var(--sp-5);
+	padding: var(--sp-5);
+	overflow-y: auto;
+	border-inline-start: 1px solid var(--line-soft);
+	background: var(--bg);
+}
+.dk-card {
+	border: 0;
+	border-radius: var(--r-xl);
+	padding: var(--sp-6) var(--sp-7);
+	background: var(--bg-panel);
+	box-shadow: 0 0 0 1px var(--line-soft), var(--el-1);
+}
+.dk-card-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-3);
+}
+.dk-card-title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-2);
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--fg);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+.dk-card-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-2);
+	margin-top: var(--sp-3);
+}
+.dk-row {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	min-height: 28px;
+	min-width: 0;
+	color: var(--fg);
+}
+.dk-row-btn {
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.dk-row-btn:hover {
+	color: var(--fg);
+	background: var(--surface-2);
+}
+.dk-row-actions {
+	margin-inline-start: auto;
+}
+.dk-ellipsis {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-meter {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-3);
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+}
+.dk-meter .dk-bar {
+	width: 36px;
+}
+.dk-chip-btn {
+	cursor: pointer;
+}
+
+/* Window controls live at the top of the full-height sidebar; the title bar only spans the main column. */
+.dk-chrome-side {
+	border-bottom: 0;
+	background: transparent;
+	padding: 0 var(--sp-4);
+}
+
+/* Gap under the chrome bar (the scroller starts below it, so nothing shows through), and a thin faded gap above the composer. */
+.dk-chat .chat-messages:not(.is-empty) {
+	margin-top: 24px;
+	padding-bottom: 6px;
+	-webkit-mask-image: linear-gradient(to top, transparent 0, #000 12px);
+	mask-image: linear-gradient(to top, transparent 0, #000 12px);
+}
+
+/* Pinned sessions: hover pin button next to the actions menu. */
+.dk-thread-pin {
+	position: absolute;
+	right: 30px;
+	width: 26px;
+	height: 26px;
+	opacity: 0;
+	background: var(--surface-3);
+}
+.dk-thread-pin.on {
+	color: var(--accent, var(--fg));
+}
+.dk-thread-wrap:hover .dk-thread-pin,
+.dk-thread-wrap.menu-open .dk-thread-pin,
+.dk-thread-pin:focus-visible {
+	opacity: 1;
+}
+
+/* Fork tree: forks hang below their parent with a connector; the parent carries a fork count that folds them. */
+.dk-thread-wrap.is-fork {
+	margin-left: calc(var(--depth, 1) * 18px);
+}
+.dk-thread-wrap.is-fork::before,
+.dk-thread-wrap.is-fork::after {
+	content: "";
+	position: absolute;
+	/* The trunk runs under the parent's icon (one 18px step per level). */
+	left: -5px;
+	width: 9px;
+	pointer-events: none;
+}
+/* Elbow into the row. */
+.dk-thread-wrap.is-fork::before {
+	top: calc(-8px - var(--thread-gap));
+	height: calc(50% + 8px + var(--thread-gap));
+	border-left: 1px solid var(--line);
+	border-bottom: 1px solid var(--line);
+	border-bottom-left-radius: 5px;
+}
+/* The trunk continues down to the next sibling. */
+.dk-thread-wrap.is-fork:not(.is-last)::after {
+	top: 50%;
+	bottom: calc(-2px - var(--thread-gap));
+	border-left: 1px solid var(--line);
+}
+.dk-thread-kids {
+	display: inline-flex;
+	padding: 2px 3px;
+	border-radius: var(--r-sm, 4px);
+	cursor: pointer;
+	align-items: center;
+	gap: 2px;
+	flex: 0 0 auto;
+	color: var(--fg-faint);
+	font-size: var(--fs-xs);
+}
+.dk-thread-kids svg {
+	color: var(--fg-faint);
+}
+.dk-thread-wrap:hover .dk-thread-kids svg {
+	color: var(--fg-dim);
+}
+.dk-thread-wrap.has-active:not(.active) {
+	background: var(--surface-2);
+}
+
+/* ---------------------------------------------------------------- touch screens and phones (the web view through Remote access) */
+
+/* Safe areas (notches, the home indicator) when the page runs edge to edge in a phone browser. */
+html[data-web] .dk-frame {
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+@media (pointer: coarse) {
+	/* Larger hit areas for fingers. */
+	.dk-chrome .dk-icon-btn,
+	.dk-pane-head .dk-icon-btn {
+		width: 38px;
+		height: 38px;
+	}
+	.dk-thread {
+		min-height: 44px;
+	}
+	.dk-thread-wrap .dk-thread-meta {
+		visibility: hidden;
+	}
+	/* Phone browsers zoom into any text field under 16px when it gets focus. */
+	html[data-web] input,
+	html[data-web] textarea,
+	html[data-web] select,
+	html[data-web] [contenteditable="true"] {
+		font-size: max(16px, 1em);
+	}
+	/* No hover on touch: the session and folder action buttons that appear on hover stay visible. */
+	.dk-thread-more,
+	.dk-folder-add,
+	.dk-folder-more {
+		opacity: 0.7;
+	}
+}
+@media (max-width: 760px) {
+	/* The details rail is not shown in a narrow window, so its toggle has nothing to open. */
+	[data-dk="details-toggle"] {
+		display: none;
+	}
+}
+@media (max-width: 560px) {
+	.dk-chrome {
+		gap: var(--sp-2);
+		padding-left: var(--sp-2);
+	}
+	html[data-web] .dk-chrome {
+		padding-right: var(--sp-2);
+	}
+	/* The drawer has New chat, Search and Settings; history buttons and the application menu make room for the title. */
+	.dk-chrome [data-dk="menu"],
+	.dk-chrome [data-dk="back"],
+	.dk-chrome [data-dk="forward"],
+	.dk-title-edit,
+	.dk-chip.elevated {
+		display: none;
+	}
+	.dk-titlebar {
+		gap: var(--sp-1, 4px);
+	}
+	.dk-title {
+		flex: 1 1 auto;
+		font-size: var(--fs-base);
+	}
+	/* One pane at a time fills the workbench (phone.ts): no expand/collapse. */
+	.dk-frame[data-phone] [data-dk="pane-expand"] {
+		display: none;
+	}
+	.dk-frame[data-narrow] .dk-sidebar-slot {
+		width: min(320px, 88vw) !important;
+		max-width: none;
+	}
+}
+
+/* Phones: dialogs keep a slim margin; the wide host prompt becomes a full-screen sheet. */
+@media (max-width: 560px) {
+	.modal-card { width: calc(100% - 24px); }
+	.modal-card.dk-prompt.is-wide { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+	.modal-card.rules-dialog, .modal-card.dk-prompt, .modal-card.dk-remote-browser { max-height: calc(100dvh - 24px); }
+}

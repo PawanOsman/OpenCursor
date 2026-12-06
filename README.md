@@ -7,159 +7,215 @@ https://github.com/PawanOsman/OpenCursor
 Licensed under the MIT License. See LICENSE file in the project root.
 -->
 
-# OpenCursor
-
-**An open-source AI coding agent for VS Code. Bring your models, work in your workspace, and stay in control of the changes.**
-
 <p align="center">
-  <img src="media/readme/hero.png" alt="OpenCursor interface preview with a sample coding conversation, highlighted code, a queued follow-up, and controls to keep or undo changes." width="1440" />
+  <img src="docs/images/banner.png" alt="OpenCursor: an open-source AI coding agent in VS Code and on your desktop." width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Install for VS Code</a> ·
-  <a href="https://github.com/PawanOsman/OpenCursor/releases">Releases</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#development">Build from source</a> ·
-  <a href="#credits">Credits</a>
+  <a href="#download">Download</a> ·
+  <a href="#the-vs-code-extension">VS Code extension</a> ·
+  <a href="#the-desktop-app">Desktop app</a> ·
+  <a href="#models">Models</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="https://github.com/PawanOsman/OpenCursor/releases">Releases</a>
 </p>
 
-OpenCursor brings conversation, code exploration, file edits, terminal commands, and change review into your editor. Connect a supported account, use your own API keys, or run a local model with Ollama or llama.cpp. Choose the model and permissions that fit the task, then follow the work as it happens.
+<h3 align="center">Download</h3>
+
+<p align="center">
+  <a href="https://github.com/PawanOsman/OpenCursor/releases/latest"><img alt="Desktop app" src="https://img.shields.io/badge/Desktop%20app-Windows%20%C2%B7%20Linux-8b7cf8?style=for-the-badge&logo=github&logoColor=white" /></a>
+  <a href="https://github.com/PawanOsman/OpenCursor/releases/latest"><img alt="VS Code extension" src="https://img.shields.io/badge/VS%20Code%20extension-.vsix-007acc?style=for-the-badge&logo=visualstudiocode&logoColor=white" /></a>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/PawanOsman/OpenCursor/releases/latest">Download the latest release from GitHub Releases</a></b><br />
+  Desktop: <code>OpenCursor-&lt;version&gt;-Setup.exe</code> (Windows), <code>.AppImage</code> / <code>.deb</code> (Linux) ·
+  Extension: <code>ocursor-&lt;version&gt;.vsix</code> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
+</p>
+
+**OpenCursor is an open-source AI coding agent.** You bring the model (an account, your own API keys, or a local model with Ollama or llama.cpp). It works in your workspace with tools to read and edit files, search code and run commands, and you review, keep or undo everything it changed.
+
+It ships in two forms that share the same agent core and the same chat interface:
+
+| | VS Code extension | Desktop app |
+| --- | --- | --- |
+| What it is | A sidebar chat inside VS Code (`ocursor`, publisher `pkrd`) | A standalone Electron app (OpenCursor Desktop) |
+| Platforms | Anywhere VS Code 1.96+ runs | Windows x64, Linux x64 and arm64 |
+| Best for | Working next to your editor, with VS Code language features | A dedicated agent window with tasks, a browser pane, remote access and computer use |
+| Settings and models | Shared | Shared |
+
+## Download
+
+Grab the build you need from the [latest release on GitHub](https://github.com/PawanOsman/OpenCursor/releases/latest). Every release also lists a `SHA256SUMS.txt` so you can verify what you downloaded.
+
+### VS Code extension
+
+| Option | How |
+| --- | --- |
+| VS Code Marketplace | [Install OpenCursor Agent](https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor) |
+| Offline `.vsix` | Download `ocursor-<version>.vsix` from the [releases page](https://github.com/PawanOsman/OpenCursor/releases), then run **Extensions: Install from VSIX...** in VS Code |
+
+### Desktop app
+
+Release assets are named `OpenCursor-<version>-<platform>`. The current version is 0.2.2.
+
+| Platform | Download | Notes |
+| --- | --- | --- |
+| Windows x64 | `OpenCursor-<version>-Setup.exe` | Per-user installer. Lets you choose the install folder and needs no administrator rights. |
+| Windows x64 (portable) | `OpenCursor-<version>-portable.exe` or `OpenCursor-<version>-win-x64-portable.zip` | Keeps all data in a `data` folder next to the app. Good for a USB drive. |
+| Linux x64 | `OpenCursor-<version>-linux-x86_64.AppImage`, `OpenCursor-<version>-linux-amd64.deb` or `OpenCursor-<version>-linux-x64.tar.gz` | Make the AppImage executable and run it, or install the `.deb`. |
+| Linux arm64 | `OpenCursor-<version>-linux-arm64.AppImage`, `OpenCursor-<version>-linux-arm64.deb` or `OpenCursor-<version>-linux-arm64.tar.gz` | Same as x64. |
+
+All files are on the [releases page](https://github.com/PawanOsman/OpenCursor/releases). There are no 32-bit builds. Desktop builds are unsigned, so Windows SmartScreen may warn on first run, and there is no auto-update: install a newer build or replace the portable exe yourself.
 
 ## Quick start
 
-1. **Install OpenCursor Agent** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor). You can also download a `.vsix` from [Releases](https://github.com/PawanOsman/OpenCursor/releases) and run **Extensions: Install from VSIX**. Requires VS Code 1.96 or newer.
-2. **Connect a model.** Open the OpenCursor sidebar, then Settings. Add an account or API provider under **Providers**, or configure **Ollama** or **llama.cpp** for local inference.
-3. **Choose a model and start a conversation.** Enable the models you want in **Models**, select one in the composer, and describe your task. Use `Ctrl+L` on Windows/Linux or `Cmd+L` on macOS to add an editor selection (or the whole file, when nothing is selected) to chat. This replaces VS Code's default *Expand Line Selection* shortcut while an editor is focused; rebind `ocursor.addToChat` in Keyboard Shortcuts if you prefer the original.
-4. **Review the result.** Inspect tool activity and file changes, then keep or undo the edits. Adjust the permission controls to decide which actions need your approval.
+1. **Install** the extension or the desktop app (see [Download](#download)).
+2. **Connect a model.** Open Settings, then **Providers**. Add an account or API key, or set up **Ollama** or **llama.cpp** for local inference.
+3. **Pick a model and describe your task.** Enable models under **Models**, choose one in the composer and start a conversation. In VS Code, `Ctrl+L` (`Cmd+L` on macOS) adds your editor selection.
+4. **Review the result.** Inspect tool activity and file changes, then **Keep All** or **Undo All**. Permission controls decide which actions need your approval.
 
-Some features download native runtimes or model files when first used. Prepare those downloads before working offline.
+## The VS Code extension
 
-## From a prompt to a reviewed change
+<img src="docs/images/showcase-extension.png" alt="The OpenCursor sidebar in VS Code: a conversation with highlighted code and a Keep or Undo bar, a goal with queued follow-ups, and the slash command menu." width="100%" />
 
-| Capability | What you can do |
+- **Workspace-aware chat.** Mention files, folders, selections, docs, terminal output and Git context with `@`. Run commands with `/`. Keep conversations in tabs with saved drafts and searchable history.
+- **Rich messages.** Write Markdown in the composer, paste images, and read highlighted code, math, Mermaid diagrams and footnotes. Both LTR and RTL text work.
+- **Visible progress.** Follow collapsible work activity, tool calls, task lists and subagents. A bar above the composer shows what is still running in the background, and lets you open a subagent or watch a command's live output.
+- **Steer while it works.** Queue follow-ups, reorder or edit them, steer an active run, or send something new to interrupt it. Fork any conversation from any agent message.
+- **Real tools.** Read and edit files, search code, run terminal commands, inspect language symbols through VS Code, and verify behaviour in a browser.
+- **Change review.** Inspect each changed file and hunk in the editor, then keep or undo.
+- **Modes.** **Agent** carries out changes under your permissions, **Ask** is read-only, **Plan** saves a plan without editing code, **Project** and **Multitask** coordinate larger work.
+
+The extension [README](apps/vscode/README.md) is the full user guide.
+
+## The desktop app
+
+<img src="docs/images/showcase-desktop.png" alt="OpenCursor Desktop: a task list on the left, the conversation in the middle, and environment, context, background tasks and changes panels on the right." width="100%" />
+
+OpenCursor Desktop runs the same agent outside VS Code, in its own window with a layout built for long agent runs.
+
+- **A window for agent work.** A conversation list, an environment and context panel, background tasks, and a changes panel with per-file review. A built-in terminal and browser pane sit beside the chat.
+- **Folders and sessions.** Switch between workspaces and keep separate sessions, including remote machines over SSH.
+- **Remote access.** Turn it on in Settings to serve the full UI over HTTP and WebSocket on `127.0.0.1` (default port 4317). You sign in with an access token. It is **off every time the app starts**. To reach it from another device, enable the optional Cloudflare quick tunnel (needs `cloudflared`).
+- **Computer use.** Optionally let the agent see and control the desktop (screenshots, mouse, keyboard). It is off until you enable it, has approval levels per conversation, app allow and deny lists, an audit log and a global **emergency stop** shortcut.
+- **Portable mode.** Run with all data beside the app, or point `OPENCURSOR_DATA_DIR` at any folder. Portable data is bound to the current Windows user and PC unless you set a passphrase.
+
+See the desktop [README](apps/desktop/README.md) for data folders, packaging and limits.
+
+## Models
+
+<img src="docs/images/showcase-settings.png" alt="OpenCursor settings with pages for providers, models, agents, rules and skills, subagents, tools and MCP, hooks, and indexing." width="100%" />
+
+| Connection | Examples |
 | --- | --- |
-| **Workspace-aware chat** | Mention files, folders, selections, documentation, terminal output, and Git context. Keep separate conversations in tabs with saved drafts and searchable history. |
-| **Rich messages** | Write Markdown directly in the composer, paste images, preview attachments, and use highlighted code blocks with a selected language or automatic detection. Messages support both RTL and LTR content. |
-| **Visible progress** | Follow collapsible work activity, tool calls, task lists, and subagents. Completed work keeps its summary easy to find. |
-| **Follow-ups and steering** | Queue another request, edit or reorder queued messages, steer an active run, or send a new request immediately to interrupt it. |
-| **Tools for implementation** | Read and edit files, search code, run terminal commands, inspect language symbols, and verify browser behavior. |
-| **Change review** | Inspect changed files and review individual hunks in the editor. Use **Keep All** or **Undo All** when you are ready. |
+| **Accounts** | Claude Code, OpenAI Codex, Google Antigravity, Gemini CLI, GitHub Copilot, Kiro, Kimi Code and more, through browser, device-code or token-import sign-in |
+| **API providers** | OpenAI, Anthropic, Google Gemini, OpenRouter, xAI, DeepSeek, Moonshot/Kimi, Z.ai, MiniMax, Qwen, Groq, Mistral, Together, Fireworks |
+| **Custom endpoints** | Any OpenAI-compatible or Anthropic-compatible base URL |
+| **Local models** | Ollama, and llama.cpp with GGUF search, download and runtime management |
+| **No-auth** | OpenCode Free |
 
-Switch between **Agent**, **Ask**, **Plan**, **Project**, and **Multitask** modes. Ask is read-only; Plan can save a plan without editing project code. Agent carries out changes under your configured permissions. You can also fork or archive conversations and delegate independent work to subagents.
+Add several credentials for one provider and OpenCursor balances across them (first-available or round-robin, with quota-aware choices for supported accounts) and fails over on eligible errors. Supported GPT and Claude models offer a **Fast** processing option in the model picker.
 
-## Connect the models you want
+## Context, search and extensibility
 
-<img src="media/readme/providers.png" alt="Account connections, API keys, local models, and no-auth endpoints feed configured providers and the chat model picker. Multiple credentials support provider-level balancing and failover." width="1440" />
+- **Semantic code search** with local embeddings plus text matching, updated incrementally and aware of unsaved editor content.
+- **Documentation indexing** (`@Docs`) from a page or section, with a bounded crawl and an index that keeps the last good version if an update fails.
+- **Instructions, rules, skills and personas** at user and workspace level.
+- **MCP servers and hooks** to add tools and run scripts around lifecycle events.
+- **Subagents, goals and watchdogs.** Delegate work, track an objective with an optional token budget, and let the agent wait on a background watchdog command before continuing.
+- **Git worktrees, Docker execution, plugins and remote worker jobs** for isolated or off-machine runs.
 
-| Connection | Examples | Setup |
+## How it fits together
+
+<img src="docs/images/architecture.png" alt="Two shells, the VS Code extension and the desktop app, share the @opencursor/ui React interface, which sits on @opencursor/core: the agent loop, tools, providers and stores." width="100%" />
+
+This repository is a pnpm monorepo:
+
+| Part | Path | What it is |
 | --- | --- | --- |
-| **Accounts** | Claude Code, OpenAI Codex, Google Antigravity, Gemini CLI, GitHub Copilot, Kiro, Kimi Code, and more | Choose a provider in **Add Account** and follow its browser, device-code, or token-import flow. |
-| **API providers** | OpenAI, Anthropic, Google Gemini, OpenRouter, xAI, DeepSeek, Moonshot/Kimi, Z.ai, MiniMax, Qwen, Groq, Mistral, Together, and Fireworks | Add a provider and one or more API keys. |
-| **Custom providers** | Your own OpenAI-compatible or Anthropic-compatible endpoint | Set the base URL, credentials if required, and models. |
-| **Local models** | Ollama and llama.cpp | Connect to Ollama or manage a llama.cpp runtime and GGUF models. |
-| **No-auth providers** | OpenCode Free | Add the connection without entering an account or key. |
+| **VS Code extension** | [`apps/vscode`](apps/vscode) | The extension. Requires VS Code 1.96 or newer. |
+| **Desktop app** | [`apps/desktop`](apps/desktop) | The Electron app. |
+| **Core** | [`packages/core`](packages/core) | `@opencursor/core`: agent loop, tools, providers, stores and host-independent logic. |
+| **UI** | [`packages/ui`](packages/ui) | `@opencursor/ui`: the React chat and settings UI shared by both apps. |
 
-Only configured API providers appear in your provider list. The Models page shows enabled, connected providers so you can focus on the connections you actually use.
+```text
+apps/
+  vscode/     VS Code extension: entry points, esbuild config, README, CHANGELOG, runtime scripts
+  desktop/    Electron app: main process, preload, renderer, packaging scripts
+packages/
+  core/       agent loop, tools, providers, stores, integrations, shared types
+  ui/         sidebar chat and settings (React), shared components and styles
+docs/images/  README screenshots and diagrams
+.github/      CI and release workflows
+```
 
-**Multiple accounts and keys.** Connections of the same provider are grouped together with their own balancing settings. Select first-available or round-robin routing; supported account providers also expose quota-aware choices. Eligible failures can move to another credential before response content starts.
+## Build from source
 
-**Options that match the model.** The catalog and provider discovery expose available models with supported reasoning, thinking, and context controls. Use **Settings > Models** to inspect and enable the models available through your connections. Availability and tool support depend on the provider and account; a catalog entry does not grant access to a model.
-
-**Choose processing speed.** Supported GPT and Claude models offer **Standard** and **Fast** in the model picker. Standard is the default. Fast requests priority processing without changing your reasoning setting and can use extra credits or higher API rates. Your account and endpoint must support it; custom gateways must forward the speed setting to the upstream provider.
-
-## Run locally
-
-<img src="media/readme/local-stack.png" alt="A local workspace connects to llama.cpp or Ollama for inference and an on-device embedding index for semantic retrieval. Model and runtime downloads are prepared before offline use." width="1440" />
-
-### llama.cpp
-
-Search for GGUF models, choose a quantization, download the files, and manage the model server from Settings. Configure context size, GPU layers, KV cache, and other launch options. Runtime health, download progress, cancellation, and model-fit guidance help you see what is happening on your machine.
-
-### Ollama
-
-Connect to an Ollama endpoint, browse installed models, pull new ones, and load or unload them. OpenCursor shows server health and the model capabilities reported by the runtime.
-
-### Local inference and retrieval
-
-Use an on-device model together with local embeddings to work without a hosted model API. Once the required models and runtimes are installed, local coding and code search can work offline. Web search, online documentation fetching, and remote integrations still require their respective services.
-
-## Give the agent relevant context
-
-<img src="media/readme/semantic-search.png" alt="Workspace files become a searchable local index. Documentation follows a separate finite page plan, with only selected pages indexed. Both provide relevant context to the agent." width="1440" />
-
-**Search by meaning and by text.** Semantic retrieval combines embeddings with lexical matches to find useful code, even when the question uses different words from the implementation. The index updates incrementally, accounts for unsaved editor content, and checks that retrieved snippets are current. Local embeddings are available by default; a compatible hosted embedding endpoint is optional.
-
-**Index documentation with a defined scope.** Add a documentation source in **Settings > Indexing & Docs**, choose a page or section, and optionally specify topics and excluded paths. Discovery builds a finite page plan from the source, navigation, `llms.txt`, and bounded sitemap discovery. AI-assisted selection can narrow that plan using your configured model.
-
-Fetched pages do not add more links to the plan. Request, download, and time limits bound each run; duplicate content is filtered and unchanged embeddings can be reused. If an update fails, the previous usable index is preserved. Reference indexed documentation with `@Docs` when it is relevant to your task.
-
-## Adapt the workflow
-
-- **Instructions and skills:** use scoped workspace instructions, rules, reusable skills, and personas to guide how the agent works.
-- **MCP and hooks:** connect tools and resources through local or remote MCP servers, and run hooks around supported lifecycle events.
-- **Subagents and goals:** delegate work, follow background tasks, and track an objective with an optional token budget.
-- **Worktrees and execution:** use isolated Git worktrees for separate tasks or configure Docker command execution when you need it.
-- **Plugins and remote jobs:** install local plugin bundles or submit work to a configured worker and review the exported patch.
-
-Language navigation uses installed VS Code language providers, browser tools require an installed browser, and Docker execution requires a running engine and an existing image. Remote jobs use a configured worker and a committed repository revision; applying the returned patch is a separate review step.
-
-## Your data and connections
-
-Conversations, drafts, indexes, and edit-recovery data are stored locally by the extension. API keys and account tokens use **VS Code SecretStorage**.
-
-Model inference runs at the endpoint you choose. Hosted models and embeddings receive the context needed for their requests; documentation fetching, browser tools, MCP servers, hooks, and remote workers use the services you configure or invoke. For a local workflow, select local inference and embeddings and keep external tools disabled when you do not need them.
-
-## Development
-
-Use Node.js 22, pnpm, Git, and VS Code to build the extension.
+You need Node.js 22 and pnpm (the version is pinned by `packageManager` in `package.json`).
 
 ```bash
 git clone https://github.com/PawanOsman/OpenCursor.git
 cd OpenCursor
 pnpm install --frozen-lockfile
-pnpm run compile
 ```
 
-Open the repository in VS Code and press `F5` to launch the Extension Development Host. Use `pnpm run watch` while developing, or `pnpm run vsix` to create an installable package.
+| Goal | Command |
+| --- | --- |
+| Build the extension | `pnpm build` |
+| Rebuild on change | `pnpm watch` |
+| Run the extension in VS Code | open the repo in VS Code and press `F5` |
+| Package the extension | `pnpm package`, or `pnpm vsix` for an installable `.vsix` in `apps/vscode` |
+| Run the desktop app | `pnpm desktop` (`pnpm desktop:admin` elevated, `pnpm desktop:portable` portable) |
+| Build the desktop bundle | `pnpm build:desktop` |
+| Windows unpacked build / installer | `pnpm package:desktop` / `pnpm dist:desktop` |
+| Windows portable build | `pnpm package:desktop:portable` / `pnpm dist:desktop:portable` |
 
-### Checks
+### Tests
 
 ```bash
-pnpm run check-types
-pnpm run lint
-pnpm run test:unit
-pnpm run test:browser
+pnpm check-types   # TypeScript for every package
+pnpm lint          # ESLint
+pnpm test:unit     # Vitest suites of every package
 ```
 
-Additional checks include `pnpm run test:runtime`, `pnpm run test:host`, and `pnpm run test:worker`. These exercise runtime installation, extension activation, and worker execution. Live provider checks require configured credentials.
-
-The browser suite runs separately from unit tests. Locally it uses an installed Chrome or Edge; CI installs Chromium matched to the pinned Playwright version and requires those browser tests to run.
-
-### Preview the interface
-
-After compiling, start the local preview:
+Run a subset from `apps/vscode`, which also covers `packages/core` and `packages/ui`:
 
 ```bash
-pnpm run preview:ui
+cd apps/vscode
+npx vitest run <path-substring>
 ```
 
-Open `http://127.0.0.1:4173`. The preview renders the production chat and settings UI with sample data and a mock VS Code bridge. Try `/?state=conversation&theme=light&width=380` for a narrow chat or `/?view=settings&theme=dark&width=1200` for settings.
+The extension also has `test:browser`, `test:runtime`, `test:host` and `test:worker`, and the desktop app has `test:smoke*` scripts. CI runs these; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-README artwork lives in [`media/readme`](media/readme). The SVG sources are editable, and the PNG exports keep the visuals compatible with GitHub and the Marketplace. Run `node scripts/render-readme-diagrams.cjs` to regenerate the diagrams. With the preview running, run `node scripts/render-readme-hero.cjs` to refresh the interface artwork.
+### Regenerating the README images
+
+The screenshots come from the production UI with sample data. From `apps/vscode`, run `pnpm run compile`, start `pnpm run preview:ui`, then:
+
+```bash
+node scripts/render-readme-screens.cjs     # sidebar and settings captures into docs/images
+node scripts/render-readme-desktop.cjs     # desktop capture (needs the desktop renderer served by a mock web host)
+node scripts/render-readme-showcase.cjs    # banner, showcases and architecture diagram
+```
+
+## Security model
+
+- **Approval modes.** Each conversation chooses how much the agent may do without asking: *Ask for approval*, *Approve for me* (auto-review, asks only for actions that look unsafe), *Full access*, or *Custom* with per-action permissions and saved rules. Covered actions are shell commands, edits, deletes, MCP tools, web access and paths outside the workspace.
+- **Workspace trust.** In VS Code, project hook files (`.cursor/hooks.json`, `.claude/settings.json`) are shown for approval by their exact contents and run only in trusted workspaces. Project MCP servers must be trusted before they are enabled.
+- **Secrets.** The extension keeps API keys and account tokens in VS Code SecretStorage. The desktop app keeps them in its own data folder; portable builds bind them to your Windows user and PC unless you set a passphrase.
+- **Remote access** is off at every start, listens on `127.0.0.1` only and requires an access token.
+- **Computer use** has its own approval levels, app restrictions and an emergency-stop shortcut.
+- **Your data.** Conversations, drafts, indexes and edit-recovery data stay on your machine. Inference goes to the endpoint you configure, and hosted models receive the context a request needs.
 
 ## Contributing
 
-Bug reports, documentation improvements, provider fixes, and pull requests are welcome. [Open an issue](https://github.com/PawanOsman/OpenCursor/issues) with steps to reproduce the problem, your VS Code version, and the relevant provider or runtime. Remove credentials and private workspace content from any logs or screenshots you share.
-
-For code changes, include focused verification and screenshots when the interface changes. Keep pull requests scoped so the behavior and its validation are easy to review.
+Bug reports, documentation fixes, provider fixes and pull requests are welcome. [Open an issue](https://github.com/PawanOsman/OpenCursor/issues) with steps to reproduce, your VS Code or desktop version and the provider involved, and remove credentials from anything you paste. For code changes include focused verification, and screenshots when the interface changes. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-OpenCursor is available under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Credits
 
-- **[Codex](https://github.com/openai/codex)** by OpenAI inspired OpenCursor's interface design, styling, and interaction patterns.
-- **[9router](https://github.com/decolua/9router)** provided the foundation for the provider integrations and account authentication support adapted into OpenCursor.
-
-Thank you to these projects and their contributors.
+- **[Codex](https://github.com/openai/codex)** by OpenAI inspired the interface design, styling and interaction patterns.
+- **[9router](https://github.com/decolua/9router)** provided the foundation for the provider integrations and account sign-in support.

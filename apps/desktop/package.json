@@ -1,0 +1,123 @@
+{
+  "name": "@opencursor/desktop",
+  "productName": "OpenCursor",
+  "version": "0.2.2",
+  "private": true,
+  "description": "OpenCursor desktop agent",
+  "homepage": "https://github.com/PawanOsman/OpenCursor",
+  "author": "Pawan Osman",
+  "license": "MIT",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.cjs",
+    "build:prod": "node build.cjs --production",
+    "start": "pnpm run build && node launch.cjs",
+    "start:admin": "pnpm run build && node launch-admin.cjs",
+    "start:portable": "pnpm run build && node launch.cjs --portable",
+    "check-types": "tsc --noEmit",
+    "test:unit": "vitest run",
+    "package:win": "pnpm run build:prod && electron-builder --win --dir",
+    "dist:win": "pnpm run build:prod && electron-builder --win nsis",
+    "package:portable": "pnpm run build:prod && node scripts/clean-portable.cjs && electron-builder --win --dir --config electron-builder.portable.cjs && node scripts/portable-layout.cjs",
+    "dist:portable": "pnpm run build:prod && node scripts/clean-portable.cjs && electron-builder --win portable --config electron-builder.portable.cjs",
+    "test:smoke": "pnpm run build && node launch.cjs --smoke-test",
+    "bench:computer": "node scripts/computer-bench.cjs",
+    "test:smoke:nofolder": "pnpm run build && node scripts/nofolder-smoke.cjs",
+    "test:smoke:folders": "pnpm run build && node scripts/folders-smoke.cjs",
+    "test:smoke:sessions": "pnpm run build && node scripts/sessions-smoke.cjs",
+    "test:smoke:ssh": "pnpm run build && node scripts/ssh-smoke.cjs",
+    "test:smoke:browser": "pnpm run build && node scripts/browser-smoke.cjs",
+    "test:smoke:extensibility": "pnpm run build && node scripts/extensibility-smoke.cjs",
+    "test:smoke:portable": "pnpm run build && node scripts/portable-smoke.cjs",
+    "import:appdata": "node scripts/import-appdata.cjs",
+    "dist:linux": "pnpm run build:prod && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "@lydell/node-pty": "1.2.0-beta.15",
+    "@opencursor/core": "workspace:*",
+    "@opencursor/host": "workspace:*",
+    "@opencursor/ui": "workspace:*",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@types/node": "24.x",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "build": {
+    "appId": "com.opencursor.desktop",
+    "productName": "OpenCursor",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "electronFuses": {
+      "runAsNode": true,
+      "enableNodeOptionsEnvironmentVariable": true,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "requestedExecutionLevel": "asInvoker",
+      "icon": "../vscode/media/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "OpenCursor-${version}-Setup.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "icon": "../vscode/media/icon.png",
+      "maintainer": "Pawan Osman",
+      "synopsis": "OpenCursor desktop agent",
+      "artifactName": "OpenCursor-${version}-linux-${arch}.${ext}",
+      "executableName": "opencursor"
+    }
+  }
+}

@@ -16,7 +16,7 @@
 			"label": "start:extension:debug",
 			"type": "process",
 			"command": "node",
-			"args": ["${workspaceFolder}/scripts/start-extension-debug.cjs", "${execPath}", "9333"],
+			"args": ["${workspaceFolder}/apps/vscode/scripts/start-extension-debug.cjs", "${execPath}", "9333"],
 			"dependsOn": "watch",
 			"problemMatcher": [],
 			"presentation": { "reveal": "silent", "panel": "dedicated" }
@@ -25,7 +25,7 @@
 			"label": "start:extension:debug:clean",
 			"type": "process",
 			"command": "node",
-			"args": ["${workspaceFolder}/scripts/start-extension-debug.cjs", "${execPath}", "9334", "--clean-profile"],
+			"args": ["${workspaceFolder}/apps/vscode/scripts/start-extension-debug.cjs", "${execPath}", "9334", "--clean-profile"],
 			"dependsOn": "watch",
 			"problemMatcher": [],
 			"presentation": { "reveal": "silent", "panel": "dedicated" }
@@ -46,6 +46,7 @@
         },
         {
             "type": "npm",
+            "path": "apps/vscode",
             "script": "watch:esbuild",
             "group": "build",
             "problemMatcher": {
@@ -73,6 +74,7 @@
         },
 		{
             "type": "npm",
+            "path": "apps/vscode",
             "script": "watch:tsc",
             "group": "build",
             "problemMatcher": "$tsc-watch",
@@ -85,6 +87,7 @@
         },
 		{
 			"type": "npm",
+            "path": "apps/vscode",
 			"script": "watch-tests",
 			"problemMatcher": "$tsc-watch",
 			"isBackground": true,

@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+// Throwaway self-signed certificate (CN=localhost, SAN localhost / 127.0.0.1 / dns-override.test) for the browser smoke's local HTTPS fixture.
+// It protects nothing: the key is public on purpose and only ever serves the smoke's loopback test server.
+export const SMOKE_CERT = `-----BEGIN CERTIFICATE-----
+MIIDPDCCAiSgAwIBAgIUFe9xFmTEzYIjp4/N4+HMfFcYbyMwDQYJKoZIhvcNAQEL
+BQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTAzMDA5MDMyMFoYDzIxMjYx
+MDA2MDkwMzIwWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwggEiMA0GCSqGSIb3DQEB
+AQUAA4IBDwAwggEKAoIBAQCtgyZwp6WMoe8Otf52pElt+6opSUmv80oQoFLthUip
+yj5Vgn2gcgQbd1m59rPl5fYqefsHm0AHXwRu3T/C7t63UDFX2a5BpRpK0aahkNdr
+t6EcpxqiTBWQQmvx0VknYfE7ODmbOWzbU/tgBrRvW0ReK0sw/nT9BIbYAp+Fzfty
+eOabH5g0+Ua4RYE2uJy7PqQbBY+6a0d6jVvp2uyxM2kebCn3AtPd3FR+FGIefwEh
+AG+gmLKKjEOsORb3oe0vjVW2VdVVcfc+QuKi/gNfT1kEicm9MIytVvjeMhgNPN9i
+cKneMD3zUJlpAN7DYlhyP6Y5ZErtTyhuYhCic1NNeIMJAgMBAAGjgYMwgYAwHQYD
+VR0OBBYEFLIc5t2vvhwUqu9ruz8vW7LCXDi5MB8GA1UdIwQYMBaAFLIc5t2vvhwU
+qu9ruz8vW7LCXDi5MA8GA1UdEwEB/wQFMAMBAf8wLQYDVR0RBCYwJIIJbG9jYWxo
+b3N0hwR/AAABghFkbnMtb3ZlcnJpZGUudGVzdDANBgkqhkiG9w0BAQsFAAOCAQEA
+GLnyzM+IX/Q/izgjVooWcV3Fy1YuKqgQsAcZUe2OM5as8Z93/2D9pbaG71JtdkEf
+vUAFDLFqSZoswjMEMnwo8DcOVS5ygslktfKMnE+F5jE+KXN83RK9zDe/IorNZafX
+Rt+WpWOFteX59CxB/c3EkMB0+hp9Xkm/bgrk96W/5ePIrVHcmUL3EQqoktqA8yoP
+icf5Xmser6v0sOZCpZSQsU7lAG4OucNc4Dp6dffeyPqn50hyz4vXLQwd3rFSzgvK
+og/pjcttGUP0GogJM0HIi3uvneNBUBaUPYj0CqlXVhZ4VZYGc4ppBrKqCbmeZRGf
+MSwQO4iNWjVggEJz5WuxRg==
+-----END CERTIFICATE-----
+`;
+export const SMOKE_KEY = `-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCtgyZwp6WMoe8O
+tf52pElt+6opSUmv80oQoFLthUipyj5Vgn2gcgQbd1m59rPl5fYqefsHm0AHXwRu
+3T/C7t63UDFX2a5BpRpK0aahkNdrt6EcpxqiTBWQQmvx0VknYfE7ODmbOWzbU/tg
+BrRvW0ReK0sw/nT9BIbYAp+FzftyeOabH5g0+Ua4RYE2uJy7PqQbBY+6a0d6jVvp
+2uyxM2kebCn3AtPd3FR+FGIefwEhAG+gmLKKjEOsORb3oe0vjVW2VdVVcfc+QuKi
+/gNfT1kEicm9MIytVvjeMhgNPN9icKneMD3zUJlpAN7DYlhyP6Y5ZErtTyhuYhCi
+c1NNeIMJAgMBAAECggEAEWAMgaP8Gz7dDE1Tv8g4VTPqKIu+/ghgHpWbcE8URXJr
+9w6j62T3fdOgD9QBVFCIq9y+s1aL3SEZ9csglzHp6hP0+P3iqg6xORRQ+iVhuRbw
+ooimTWHOl/1ax2KmKaAwcrRw6lcgDD+W8NkDCRKr4D04IJ4ek3a4VRnAJTtJBn+k
+LCVhZ6wtvkqwwa22vbNeEdt3FViPmRy18yUcq6ktTfkrU9yW4/oBBOiIf5JjwU9a
+3QqrWHclmMPzKL8Z1gS9QyJDxgeSltaH0QtiRtxHX4u8QJrHiMcVG+g+MZAMl7fW
+RyqCOwb98b07fN0VRmDxIXlsn9JijD/5TZ9oq7XKvQKBgQDTfpfUtayloY8ntvQj
+XZlgW/Tupf4w3iBequn1m/yOTzSnLTr5xcCLceapoIgNaHH0hLsdmlkmgyL7dFqA
+qKuGLCml+88+ef4Xm51FLQt3cL4j1bc0uGH3QXbYEqDoNlVjdzPTZJrVWpL93p/H
+CqxxpcfFuTtHk6d25dikWRYk1QKBgQDSBmujCl6WAveRtHztPhV18OB54lMNefW4
+QYrq5tb0bo5SQFHQQvaF6I1uN3ZFcdmnAbWaWuqL+dsF4ovFxcoSt249KsEEQC7O
+V3Ge831DOyU/ZbZnvj5lA85joU90dyan353u3I+28M4zMmIdfmLiQN+KwyEn6Xuc
+OEBeTQWPZQKBgA/xHui9uQHTJ8NKmyR/TaxhwhirEnoEhFQedfw5gdQITGO9mRBy
+w4y/TS/EFf1Mvio8Rw54L/gjMmPZ5WiFTkiS06DbVkfTUj/dTwGD37VlHi/9UA39
+SAUnPhoTbWWTkuQofBOXJcSnSyUvvsN2HoGCiYhx6fH/Q0RHFwlsXarxAoGBALWR
+SWKFJ2pGnGKBh3LONl1k5ZtZVvWSlyQ4vXEAKZrdLPrckh4alecEOaisF/pHR6PC
+rY4IxTZHxdqblLxglqaBn7MPkBgtqIlIPXjuBT+nFTdupjef128a0EV/giIsk+WT
+Q4TpdvDv00OdbgcTaUcyUE81DCfmCK/wTW145rKlAoGAP8ogMvDyBDljso6OFgfu
+NLZl6CzB2RM4ZHZ2jWXB+vi90T9iDdTfbu61PZrSJAjAg6knFXF1DLXyRX7iDonQ
+mGNf2Smy5WyrC5o1m3k1BBvasQlQJmYsCv+ahHgaYkZ4tX10+gbAMtjCRTy1rb56
+a0f74/ScrdhXLTUKCLGBB58=
+-----END PRIVATE KEY-----
+`;

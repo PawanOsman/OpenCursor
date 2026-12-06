@@ -1,0 +1,303 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/* Pane dock: workbench, divider, splitters, pane header (dock role). Only our tokens. */
+.dk-workbench {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+}
+.dk-workbench[data-dock="left"] {
+	flex-direction: row-reverse;
+}
+.dk-workbench[data-dock="top"] {
+	flex-direction: column-reverse;
+}
+.dk-workbench[data-dock="bottom"] {
+	flex-direction: column;
+}
+.dk-chat-slot {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	position: relative;
+}
+.dk-chat-slot > .app {
+	height: 100%;
+}
+/* An expanded pane takes the whole workbench; the chat stays mounted so scroll position and drafts survive. */
+.dk-workbench[data-expanded] > .dk-chat-slot {
+	position: absolute;
+	inset: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+/* Dock: panes are absolutely placed from the layout, so they never remount when columns change. */
+.dk-dock {
+	position: relative;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--bg);
+}
+.dk-dock[data-expanded] {
+	flex: 1 1 0;
+}
+.dk-cell {
+	position: absolute;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+.dk-cell[data-visible="false"] {
+	visibility: hidden;
+	pointer-events: none;
+}
+.dk-cell > .dk-pane {
+	height: 100%;
+}
+
+.dk-pane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg);
+	color: var(--fg);
+	font-size: var(--fs-base);
+}
+.dk-pane-body {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+.dk-pane-fail-actions {
+	display: inline-flex;
+	gap: var(--sp-4);
+	margin-top: var(--sp-4);
+}
+
+/* Pane header */
+.dk-pane-head {
+	flex: 0 0 var(--dk-pane-head-h, 40px);
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	height: var(--dk-pane-head-h, 40px);
+	padding: 0 var(--sp-3) 0 var(--sp-6);
+	border-bottom: 1px solid var(--line-soft);
+	-webkit-app-region: no-drag;
+	user-select: none;
+}
+.dk-pane-lead {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	height: 100%;
+}
+.dk-pane-title {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-4);
+	min-width: 0;
+	font-size: var(--fs-base);
+	font-weight: 500;
+	color: var(--fg);
+}
+.dk-pane-title > svg {
+	flex: 0 0 auto;
+	color: var(--fg-dim);
+}
+.dk-pane-actions {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-1);
+}
+.dk-pane-head .dk-icon-btn {
+	width: 28px;
+	height: 28px;
+}
+.dk-pane-head .dk-icon-btn[aria-expanded="true"] {
+	background: var(--surface-2);
+	color: var(--fg);
+}
+
+/* Splitters: a 1px line with a wider invisible hit area. */
+.dk-splitter {
+	position: absolute;
+	z-index: 3;
+	flex: 0 0 auto;
+	outline: none;
+	touch-action: none;
+	-webkit-app-region: no-drag;
+}
+.dk-splitter::before {
+	content: "";
+	position: absolute;
+	background: transparent;
+	transition: background .12s;
+}
+.dk-splitter::after {
+	content: "";
+	position: absolute;
+	background: var(--line-soft);
+}
+.dk-splitter[data-orientation="vertical"] {
+	top: 0;
+	bottom: 0;
+	width: 9px;
+	margin-left: -4px;
+	cursor: col-resize;
+}
+.dk-splitter[data-orientation="vertical"]::before {
+	top: 0;
+	bottom: 0;
+	left: 3px;
+	width: 3px;
+}
+.dk-splitter[data-orientation="vertical"]::after {
+	top: 0;
+	bottom: 0;
+	left: 4px;
+	width: 1px;
+}
+.dk-splitter[data-orientation="horizontal"] {
+	left: 0;
+	right: 0;
+	height: 9px;
+	margin-top: -4px;
+	cursor: row-resize;
+}
+.dk-splitter[data-orientation="horizontal"]::before {
+	left: 0;
+	right: 0;
+	top: 3px;
+	height: 3px;
+}
+.dk-splitter[data-orientation="horizontal"]::after {
+	left: 0;
+	right: 0;
+	top: 4px;
+	height: 1px;
+}
+.dk-splitter:hover::before,
+.dk-splitter[data-dragging]::before {
+	background: var(--line-strong);
+}
+.dk-splitter:focus-visible::before {
+	background: var(--control-ring);
+}
+
+/* The divider between chat and dock is a flex item of the workbench, not absolutely placed. */
+.dk-splitter.dk-divider {
+	position: relative;
+	z-index: 4;
+	flex: 0 0 1px;
+	margin: 0;
+	background: transparent;
+}
+.dk-splitter.dk-divider[data-orientation="vertical"] {
+	width: 1px;
+	margin: 0 -4px;
+	padding: 0 4px;
+	box-sizing: content-box;
+	flex-basis: 1px;
+}
+.dk-splitter.dk-divider[data-orientation="horizontal"] {
+	height: 1px;
+	margin: -4px 0;
+	padding: 4px 0;
+	box-sizing: content-box;
+	flex-basis: 1px;
+}
+.dk-splitter.dk-divider[data-orientation="vertical"]::before {
+	left: 3px;
+	width: 3px;
+}
+.dk-splitter.dk-divider[data-orientation="vertical"]::after {
+	left: 4px;
+}
+.dk-splitter.dk-divider[data-orientation="horizontal"]::before {
+	top: 3px;
+	height: 3px;
+}
+.dk-splitter.dk-divider[data-orientation="horizontal"]::after {
+	top: 4px;
+}
+.dk-splitter.dk-divider::before,
+.dk-splitter.dk-divider::after {
+	pointer-events: none;
+}
+.dk-splitter.dk-divider[data-orientation="vertical"]::before {
+	top: 0;
+	bottom: 0;
+}
+.dk-splitter.dk-divider[data-orientation="horizontal"]::before {
+	left: 0;
+	right: 0;
+}
+.dk-splitter.dk-divider[data-orientation="vertical"]::after {
+	top: 0;
+	bottom: 0;
+	width: 1px;
+}
+.dk-splitter.dk-divider[data-orientation="horizontal"]::after {
+	left: 0;
+	right: 0;
+	height: 1px;
+}
+
+html[data-motion="reduced"] .dk-splitter::before {
+	transition: none;
+}
+
+/* The chat keeps a usable width: the dock yields first, then the details column is dropped. */
+.dk-workbench {
+	container-type: inline-size;
+}
+.dk-chat-slot {
+	min-width: 360px;
+}
+.dk-dock:not([data-expanded]) {
+	flex-shrink: 1 !important;
+}
+@container (max-width: 1040px) {
+	.dk-workbench .dk-details {
+		display: none;
+	}
+}
+.dk-workbench[data-dock="left"] > .dk-dock:not([data-expanded]),
+.dk-workbench[data-dock="right"] > .dk-dock:not([data-expanded]) {
+	min-width: 360px;
+}
+
+/* Phones: the chat may use the whole width (a pane, when shown, replaces it: see phone.ts). */
+@media (max-width: 560px) {
+	.dk-chat-slot {
+		min-width: 0;
+	}
+}
+
+/* Phones, chat shown while panes stay open: the dock keeps its panes mounted (terminals, scroll) but out of the way. */
+.dk-workbench[data-phone-chat] > .dk-dock {
+	position: absolute;
+	inset: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+.dk-workbench[data-phone-chat] > .dk-divider {
+	display: none;
+}

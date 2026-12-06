@@ -1,0 +1,4 @@
+OpenCursor Desktop portable marker.
+When this file sits next to the executable the app stores all of its data in the "data" folder beside it
+(settings, providers, conversations, sessions, indexes) instead of the user profile.
+Delete this file to use the normal app data location.

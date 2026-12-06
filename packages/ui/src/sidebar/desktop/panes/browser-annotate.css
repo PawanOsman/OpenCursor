@@ -1,0 +1,281 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/* Browser pane: annotate footer toolbar, drawing surface, element chips' agent bar. Uses the shared desktop tokens. */
+.dk-browser-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-2) var(--sp-4);
+	flex: 0 0 auto;
+	padding: var(--sp-2) var(--sp-4);
+	border-top: 1px solid var(--line-soft);
+	background: var(--surface-1, var(--bg));
+	position: relative;
+}
+.dk-ann-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--sp-1);
+	min-width: 0;
+}
+.dk-ann-row-end {
+	margin-left: auto;
+	gap: var(--sp-3);
+}
+.dk-ann-btn {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--fg-dim, var(--fg));
+	cursor: pointer;
+}
+.dk-ann-btn:hover:not(:disabled) {
+	background: var(--surface-2);
+	color: var(--fg);
+}
+.dk-ann-btn[data-active] {
+	background: var(--surface-2);
+	color: var(--fg);
+	border-color: var(--control-focus-border);
+}
+.dk-ann-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.dk-ann-btn:focus-visible,
+.dk-ann-swatch:focus-visible,
+.dk-ann-stamp:focus-visible {
+	outline: 2px solid var(--control-focus-border);
+	outline-offset: 1px;
+}
+.dk-ann-sep {
+	width: 1px;
+	height: 18px;
+	margin: 0 var(--sp-2);
+	background: var(--line-soft);
+}
+.dk-ann-colors {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-1);
+}
+.dk-ann-swatch {
+	position: relative;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 1px solid var(--line-soft);
+	border-radius: 50%;
+	cursor: pointer;
+	overflow: hidden;
+}
+.dk-ann-swatch[data-active] {
+	box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--control-focus-border);
+}
+.dk-ann-custom {
+	background: conic-gradient(#ef4444, #facc15, #22c55e, #3b82f6, #a855f7, #ef4444);
+}
+.dk-ann-custom input {
+	position: absolute;
+	inset: -4px;
+	width: 24px;
+	height: 24px;
+	opacity: 0;
+	cursor: pointer;
+}
+.dk-ann-range {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-2);
+	font-size: var(--fs-sm, 11px);
+	color: var(--fg-dim, var(--fg));
+}
+.dk-ann-range input {
+	width: 70px;
+}
+.dk-ann-check {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-1);
+	font-size: var(--fs-sm, 11px);
+	color: var(--fg-dim, var(--fg));
+}
+.dk-ann-action {
+	height: 26px;
+	padding: 0 var(--sp-4);
+}
+.dk-ann-notice {
+	font-size: var(--fs-sm, 11px);
+	color: var(--fg-dim, var(--fg));
+}
+.dk-ann-stamps {
+	position: absolute;
+	bottom: calc(100% + 4px);
+	left: var(--sp-4);
+	display: grid;
+	grid-template-columns: repeat(8, 30px);
+	gap: 2px;
+	padding: var(--sp-2);
+	border: 1px solid var(--line-soft);
+	border-radius: var(--r-md);
+	background: var(--bg);
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+	z-index: 5;
+}
+.dk-ann-stamp {
+	width: 30px;
+	height: 30px;
+	border: 1px solid transparent;
+	border-radius: var(--r-md);
+	background: transparent;
+	font-size: 17px;
+	cursor: pointer;
+}
+.dk-ann-stamp:hover,
+.dk-ann-stamp[data-active] {
+	background: var(--surface-2);
+}
+.dk-ann-surface {
+	position: absolute;
+	inset: 0;
+	background: var(--surface-2);
+	overflow: hidden;
+	z-index: 2;
+}
+.dk-ann-surface[data-tool="eraser"] .dk-ann-canvas { cursor: cell; }
+.dk-ann-surface[data-tool="text"] .dk-ann-canvas { cursor: text; }
+.dk-ann-canvas {
+	display: block;
+	cursor: crosshair;
+	touch-action: none;
+}
+.dk-ann-text {
+	position: absolute;
+	min-width: 120px;
+	padding: 2px 4px;
+	border: 1px dashed var(--control-focus-border);
+	background: transparent;
+	font: 600 16px system-ui, sans-serif;
+	line-height: 1.25;
+	resize: none;
+	outline: none;
+	z-index: 3;
+}
+.dk-agent-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	padding: var(--sp-2) var(--sp-4);
+	border-bottom: 1px solid var(--line-soft);
+	background: var(--surface-2);
+	font-size: var(--fs-sm, 11px);
+}
+.dk-agent-bar-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-agent-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #3b82f6;
+	animation: dk-agent-pulse 1.2s ease-in-out infinite;
+}
+@keyframes dk-agent-pulse {
+	50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.dk-agent-dot { animation: none; }
+}
+
+/* Page element detail dialog */
+.modal-card.dk-prompt.dk-el-card {
+	width: min(860px, calc(100vw - 48px));
+	height: min(720px, calc(100vh - 48px));
+}
+.dk-el-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-5);
+}
+.dk-el-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-3);
+	margin-bottom: var(--sp-2);
+}
+.dk-el-section-head h3 {
+	margin: 0;
+	font-size: var(--fs-base);
+	font-weight: 600;
+}
+.dk-el-kv {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: var(--sp-1) var(--sp-4);
+	margin: 0;
+	font-size: var(--fs-sm, 11px);
+}
+.dk-el-kv dt { color: var(--fg-dim, var(--fg)); }
+.dk-el-kv dd { margin: 0; min-width: 0; word-break: break-word; }
+.dk-el-code {
+	margin: 0;
+	padding: var(--sp-3) var(--sp-4);
+	max-height: 220px;
+	overflow: auto;
+	border: 1px solid var(--line-soft);
+	border-radius: var(--r-md);
+	background: var(--surface-2);
+	font-family: var(--mono);
+	font-size: var(--fs-sm, 11px);
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+.dk-el-search {
+	width: 100%;
+	margin-bottom: var(--sp-2);
+	padding: var(--sp-1) var(--sp-3);
+	border: 1px solid var(--line-soft);
+	border-radius: var(--r-md);
+	background: var(--surface-2);
+	color: var(--fg);
+	font: inherit;
+}
+.dk-el-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-family: var(--mono);
+	font-size: var(--fs-sm, 11px);
+}
+.dk-el-table th {
+	width: 34%;
+	padding: 2px var(--sp-3) 2px 0;
+	text-align: left;
+	font-weight: 500;
+	color: var(--fg-dim, var(--fg));
+	vertical-align: top;
+}
+.dk-el-table td { padding: 2px 0; word-break: break-all; }
+.dk-el-parents { margin: 0; padding-left: var(--sp-6); font-size: var(--fs-sm, 11px); }
+.dk-el-copy { height: 22px; padding: 0 var(--sp-3); font-size: var(--fs-sm, 11px); }

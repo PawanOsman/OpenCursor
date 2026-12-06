@@ -1,0 +1,358 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/* Terminal and Browser panes (panesTermBrowser role). */
+@import "@xterm/xterm/css/xterm.css";
+
+/* ------------------------------------------------------------ tab strip (both panes) */
+.dk-tabs {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-1);
+	min-width: 0;
+	flex: 1 1 auto;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.dk-tabs::-webkit-scrollbar {
+	display: none;
+}
+.dk-tab {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 180px;
+	min-height: 28px;
+	padding: 0 var(--sp-3) 0 var(--sp-4);
+	border-radius: var(--r-md);
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+	transition:
+		background var(--dur-1) var(--ease),
+		color var(--dur-1) var(--ease);
+}
+.dk-tab:hover {
+	background: var(--surface-2);
+}
+.dk-tab.active {
+	background: var(--surface-2);
+	color: var(--fg);
+	font-weight: 500;
+}
+.dk-tab.dim .dk-tab-title {
+	font-style: italic;
+	opacity: 0.75;
+}
+.dk-tab:focus-visible {
+	outline: 1px solid var(--control-ring);
+	outline-offset: -1px;
+}
+.dk-tab-icon {
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+}
+.dk-tab-icon img {
+	display: block;
+	border-radius: var(--r-xs);
+}
+.dk-tab-spin {
+	flex: 0 0 auto;
+}
+.dk-tab-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.dk-tab-close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--r-xs);
+	background: transparent;
+	color: var(--fg-dim);
+	cursor: pointer;
+	opacity: 0;
+}
+.dk-tab:hover .dk-tab-close,
+.dk-tab.active .dk-tab-close,
+.dk-tab-close:focus-visible {
+	opacity: 1;
+}
+.dk-tab-close:hover {
+	background: var(--error-weak);
+	color: var(--error);
+}
+.dk-tab-add {
+	flex: 0 0 auto;
+	width: 26px;
+	height: 26px;
+}
+
+/* ------------------------------------------------------------ terminal */
+.dk-term-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 0;
+	overflow: hidden;
+	background: var(--terminal-bg);
+}
+.dk-term-views {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+.dk-term-view {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--terminal-bg);
+}
+.dk-term-host {
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+.dk-term-host .xterm {
+	height: 100%;
+	padding: var(--sp-2) 0 0 var(--sp-4);
+}
+.dk-term-host .xterm-viewport {
+	background-color: transparent !important;
+}
+.dk-term-exit {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex: 0 0 auto;
+	padding: var(--sp-3) var(--sp-5);
+	border-top: 1px solid var(--line-soft);
+	background: var(--bg);
+	color: var(--fg);
+	font-size: var(--fs-sm);
+}
+.dk-term-exit-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dk-term-exit-hint {
+	margin-left: auto;
+	white-space: nowrap;
+}
+.dk-term-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--sp-4);
+	flex: 1 1 auto;
+	padding: var(--sp-10);
+	background: var(--bg);
+	color: var(--fg);
+	font-size: var(--fs-base);
+	text-align: center;
+}
+.dk-term-state .dk-muted {
+	max-width: 360px;
+	font-size: var(--fs-sm);
+	word-break: break-word;
+}
+.dk-term-notice {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex: 0 0 auto;
+	padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-5);
+	border-bottom: 1px solid var(--error-line);
+	background: var(--error-weak);
+	color: var(--fg);
+	font-size: var(--fs-sm);
+}
+.dk-term-notice-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ browser */
+.dk-address {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--sp-1);
+	flex: 0 0 auto;
+	padding: var(--sp-2) var(--sp-4);
+	border-bottom: 1px solid var(--line-soft);
+}
+.dk-address .dk-icon-btn {
+	width: 28px;
+	height: 28px;
+	flex: 0 0 auto;
+}
+.dk-address .dk-icon-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+	background: transparent;
+}
+.dk-address-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 28px;
+	margin: 0 var(--sp-2);
+	padding: 0 var(--sp-5);
+	border: 1px solid transparent;
+	border-radius: var(--r-md);
+	background: var(--surface-2);
+	color: var(--fg);
+	font: inherit;
+	font-size: var(--fs-base);
+}
+.dk-address-input:focus {
+	outline: none;
+	border-color: var(--control-focus-border);
+	background: var(--bg);
+}
+.dk-address-load {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -1px;
+	height: 2px;
+	overflow: hidden;
+	opacity: 0;
+	pointer-events: none;
+}
+.dk-address-load::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 35%;
+	background: var(--accent);
+	animation: dk-address-slide 1.1s var(--ease) infinite;
+}
+.dk-address-load[data-loading] {
+	opacity: 1;
+}
+@keyframes dk-address-slide {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
+}
+html[data-motion="reduced"] .dk-address-load::before {
+	animation: none;
+	width: 100%;
+	opacity: 0.5;
+}
+.dk-browser-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 0;
+	overflow: hidden;
+}
+.dk-browser-viewport {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	background: var(--surface-1);
+}
+.dk-browser-page {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	margin: 0 auto;
+	overflow: hidden;
+}
+.dk-browser-viewport[data-preset="mobile"] .dk-browser-page,
+.dk-browser-viewport[data-preset="tablet"] .dk-browser-page {
+	box-shadow: 0 0 0 1px var(--line-soft);
+}
+.dk-browser-shot {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: top left;
+	background: #fff;
+	user-select: none;
+}
+.dk-browser-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--sp-4);
+	width: 100%;
+	height: 100%;
+	padding: var(--sp-10);
+	background: var(--bg);
+	color: var(--fg);
+	font-size: var(--fs-base);
+	text-align: center;
+	overflow: auto;
+}
+.dk-browser-state .dk-muted {
+	max-width: 420px;
+	font-size: var(--fs-sm);
+	word-break: break-word;
+}
+.dk-browser-state-url {
+	font-family: var(--mono);
+}
+.dk-browser-servers {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: var(--sp-3);
+}
+.dk-browser-notice {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-4);
+	flex: 0 0 auto;
+	padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-5);
+	border-bottom: 1px solid var(--warn-line);
+	background: var(--warn-weak);
+	color: var(--fg);
+	font-size: var(--fs-sm);
+}
+.dk-browser-notice-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

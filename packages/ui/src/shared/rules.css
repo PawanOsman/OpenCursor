@@ -1,0 +1,132 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+/*
+ * Rows, cards, chips and switches of the shared rules editors (Settings > Behavior / Computer use rows) as they appear inside the
+ * composer's in-window "Custom rules" dialogs. Settings has its own stylesheet for the same class names; everything here is
+ * scoped to .rules-dialog so it never leaks into the chat UI.
+ */
+.modal-card.rules-dialog {
+	max-width: 760px;
+	width: calc(100% - 32px);
+	max-height: calc(100vh - 48px);
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.rules-dialog-head { padding: 18px 22px 12px; flex: 0 0 auto; }
+.rules-dialog-head .modal-title { margin-bottom: 4px; font-size: 15px; }
+.rules-dialog-sub { font-size: 12px; line-height: 1.55; color: var(--fg-dim); }
+.rules-dialog-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 22px 16px; overscroll-behavior: contain; }
+.rules-dialog-foot {
+	flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 12px 22px 16px;
+	border-top: 1px solid var(--line);
+}
+.rules-dialog-foot .rules-dialog-spacer { flex: 1; }
+.rules-dialog .section-label { font-size: 13px; color: var(--fg); margin: 22px 0 8px; font-weight: 500; }
+.rules-dialog .section-label:first-child { margin-top: 6px; }
+.rules-dialog .panel-hint, .rules-dialog .computer-section-desc { font-size: 12px; color: var(--fg-dim); margin: 0 0 10px; line-height: 1.55; }
+.rules-dialog .computer-section-desc { margin-top: -4px; }
+.rules-dialog code { background: var(--input-bg); padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
+
+.rules-dialog .row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rules-dialog .row.stacked { flex-direction: column; align-items: stretch; gap: 8px; }
+.rules-dialog .settings-group { border: 1px solid var(--line); border-radius: 14px; padding: 0 16px; margin-bottom: 14px; }
+.rules-dialog .settings-group .row:last-child { border-bottom: none; }
+.rules-dialog .row-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.rules-dialog .row-title { font-size: 13px; font-weight: 500; color: var(--fg); line-height: 1.5; }
+.rules-dialog .row-desc { font-size: 12px; color: var(--fg-dim); margin-top: 3px; line-height: 1.55; text-align: start; }
+.rules-dialog .row-control { flex: 0 0 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.rules-dialog .row-control input[type="number"] { width: 110px; }
+.rules-dialog input[type="text"], .rules-dialog input[type="number"] {
+	background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--input-border); min-height: var(--control-height);
+	padding: 5px var(--control-gutter); border-radius: var(--control-radius); font-family: inherit; font-size: 13px; width: 100%; min-width: 0; box-sizing: border-box;
+}
+.rules-dialog input[type="text"]:focus, .rules-dialog input[type="number"]:focus { border-color: var(--control-focus-border); outline: none; }
+
+.rules-dialog .feature-card { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+.rules-dialog .fc-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.rules-dialog .fc-head[style] { border-bottom: 0; }
+.rules-dialog .fc-title-input { flex: 1; font-weight: 600; font-size: 13px; }
+.rules-dialog .fc-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); }
+.rules-dialog .fc-field { display: flex; flex-direction: column; gap: 5px; }
+.rules-dialog .fc-field > span, .rules-dialog .fc-field-head > span { font-size: 11.5px; font-weight: 500; color: var(--fg-dim); }
+.rules-dialog .fc-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rules-dialog .fc-inline-row { display: flex; gap: 8px; align-items: stretch; }
+.rules-dialog .fc-inline-row input { flex: 1; }
+.rules-dialog .fc-inline-row .btn-ghost { white-space: nowrap; }
+.rules-dialog .fc-help { font-size: 11px; color: var(--fg-dim); line-height: 1.45; }
+.rules-dialog .btn-ghost.sm { padding: 3px 9px; font-size: 11.5px; min-height: var(--control-height-sm, 24px); }
+.rules-dialog .icon-btn {
+	background: var(--surface-1); border: 1px solid var(--control-border); cursor: pointer; color: var(--fg); display: inline-flex; align-items: center; justify-content: center;
+	min-width: 22px; min-height: 22px; padding: 3px; border-radius: var(--control-radius-sm, 6px);
+}
+.rules-dialog .icon-btn:hover:not(:disabled) { background: var(--hover); }
+.rules-dialog .pattern-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rules-dialog .pattern-chip { display: inline-flex; align-items: center; gap: 2px; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 2px 4px 2px 8px; font-size: 11.5px; }
+.rules-dialog .pattern-chip code { background: none; padding: 0; }
+.rules-dialog .pattern-chip .icon-btn { padding: 2px; min-width: 20px; min-height: 20px; }
+.rules-dialog .badge-tag { font-size: 10px; line-height: 1.5; text-transform: uppercase; letter-spacing: .3px; border-radius: 4px; padding: 2px 6px; color: var(--fg-dim); background: var(--surface-2); border: 1px solid var(--line-soft, var(--line)); }
+.rules-dialog .oc-select-trigger.approval-mode { font-weight: 600; }
+.rules-dialog .oc-select-trigger.approval-mode.allow { color: var(--green); }
+.rules-dialog .oc-select-trigger.approval-mode.review { color: var(--warn); }
+.rules-dialog .oc-select-trigger.approval-mode.ask { color: var(--accent); }
+.rules-dialog .oc-select-trigger.approval-mode.deny { color: var(--error); }
+
+.rules-dialog .switch { position: relative; width: 32px; height: 20px; flex: 0 0 auto; cursor: pointer; display: inline-block; }
+.rules-dialog .switch input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; z-index: 1; }
+.rules-dialog .switch .track { position: absolute; inset: 0; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 22px; transition: background .15s ease, border-color .15s ease; }
+.rules-dialog .switch .thumb { position: absolute; top: 50%; left: 3px; width: 14px; height: 14px; background: var(--fg-dim); border-radius: 50%; transform: translateY(-50%); transition: transform .15s ease, background .15s ease; }
+.rules-dialog .switch input:checked + .track { background: var(--primary-bg); border-color: var(--primary-bg); }
+.rules-dialog .switch input:checked + .track + .thumb { transform: translate(12px, -50%); background: var(--primary-fg); }
+.rules-dialog .switch input:focus-visible + .track { outline: 2px solid var(--control-focus-border); outline-offset: 3px; }
+.rules-dialog .switch.is-disabled { opacity: .45; cursor: default; }
+
+.rules-dialog .computer-dim { opacity: .55; }
+.rules-dialog .computer-subhead { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--fg-dim); padding: 12px 0 2px; }
+.rules-dialog .computer-perm { display: inline-flex; min-width: 104px; }
+.rules-dialog .computer-perm > * { width: 100%; }
+.rules-dialog .computer-perm.allow .oc-select-trigger { color: var(--green); }
+.rules-dialog .computer-perm.ask .oc-select-trigger { color: var(--warn); }
+.rules-dialog .computer-perm.deny .oc-select-trigger { color: var(--error); }
+.rules-dialog .computer-risk-tag { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; margin-left: 4px; color: var(--fg-dim); }
+.rules-dialog .computer-risk-tag.medium { color: var(--warn); }
+.rules-dialog .computer-risk-tag.high { color: var(--error); }
+.rules-dialog .computer-unit { font-size: 12px; color: var(--fg-dim); min-width: 64px; }
+.rules-dialog .computer-pill { display: inline-block; font-size: 10.5px; line-height: 1.5; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--fg-dim); }
+.rules-dialog .computer-pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+.rules-dialog .computer-pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.rules-dialog .computer-pill.bad { color: var(--error); border-color: color-mix(in srgb, var(--error) 35%, transparent); }
+.rules-dialog .computer-unlimited { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-dim); cursor: pointer; }
+/* "Displays the agent sees" (DisplayScopeRow): same look as Settings > Computer use. */
+.rules-dialog .computer-displays { flex-direction: column; align-items: stretch; gap: 10px; }
+.rules-dialog .computer-displays-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rules-dialog .computer-displays-body > .oc-select { max-width: 280px; }
+.rules-dialog .computer-display-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rules-dialog .computer-display { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.rules-dialog .computer-display.on { border-color: color-mix(in srgb, var(--accent, var(--control-focus-border)) 45%, var(--line)); }
+.rules-dialog .computer-display > label { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; cursor: pointer; }
+.rules-dialog .computer-display-num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); font-weight: 600; font-size: 12px; }
+.rules-dialog .computer-display-name { font-size: 12.5px; overflow-wrap: anywhere; }
+.rules-dialog .computer-display-meta { font-size: 11.5px; color: var(--fg-dim); overflow-wrap: anywhere; }
+.rules-dialog .computer-display.unavailable .computer-display-name { color: var(--fg-dim); font-style: italic; }
+.rules-dialog .computer-bypassed .row-title, .rules-dialog .computer-bypassed .row-desc, .rules-dialog .computer-bypassed .row-control { opacity: .5; }
+.rules-dialog .computer-overview .row-desc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rules-dialog .computer-list .fc-help { color: var(--fg-dim); }
+.rules-dialog .computer-note { font-size: 12px; line-height: 1.5; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--fg-dim); }
+
+@media (max-width: 560px) {
+	.rules-dialog .row:not(.stacked) { flex-wrap: wrap; }
+	.rules-dialog .row-control { margin-left: auto; }
+	.rules-dialog .row:not(.stacked) .row-text { flex: 1 1 100%; }
+	.rules-dialog-head, .rules-dialog-foot { padding-left: 14px; padding-right: 14px; }
+	.rules-dialog-scroll { padding-left: 14px; padding-right: 14px; }
+	.rules-dialog-foot { flex-wrap: wrap; }
+}

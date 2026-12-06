@@ -1,0 +1,32 @@
+{
+  "name": "@opencursor/core",
+  "version": "0.2.2",
+  "private": true,
+  "description": "Shared OpenCursor agent engine, persistence and application controllers",
+  "exports": { "./*": "./src/*.ts" },
+  "scripts": { "lint": "eslint src" },
+  "dependencies": {
+    "@opencursor/host": "workspace:*",
+    "@huggingface/hub": "^2.13.2",
+    "@huggingface/transformers": "^4.2.0",
+    "@lydell/node-pty": "1.2.0-beta.15",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
+    "marked": "^18.0.5",
+    "onnxruntime-node": "^1.27.0",
+    "pdf-parse": "^2.4.5",
+    "playwright-core": "1.63.0",
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "@types/pdf-parse": "^1.1.5",
+    "@types/ssh2": "1.15.1",
+    "@types/vscode": "~1.96.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
+    "ssh2": "1.16.0",
+    "vitest": "^4.1.12"
+  }
+}
