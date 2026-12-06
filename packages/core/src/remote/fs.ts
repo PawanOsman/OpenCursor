@@ -123,7 +123,7 @@ export class RemoteFs implements WorkspaceFs {
 	}
 
 	async readdir(p: string, o?: { withFileTypes?: boolean }): Promise<string[] | DirentLike[]> {
-		const script = `cd -- ${shq(p)} || exit 1; n=0; for f in .[!.]* ..?* *; do { [ -e "$f" ] || [ -L "$f" ]; } || continue; if [ -L "$f" ]; then t=l; elif [ -d "$f" ]; then t=d; else t=f; fi; printf '%s\\t%s\\0' "$t" "$f"; n=$((n+1)); [ $n -ge ${MAX_DIR_ENTRIES} ] && break; done; exit 0`;
+		const script = `d=${shq(p)}; [ -d "$d" ] || { if [ -e "$d" ]; then echo "Not a directory" >&2; else echo "No such file or directory" >&2; fi; exit 1; }; cd -- "$d" || exit 1; n=0; for f in .[!.]* ..?* *; do { [ -e "$f" ] || [ -L "$f" ]; } || continue; if [ -L "$f" ]; then t=l; elif [ -d "$f" ]; then t=d; else t=f; fi; printf '%s\\t%s\\0' "$t" "$f"; n=$((n+1)); [ $n -ge ${MAX_DIR_ENTRIES} ] && break; done; exit 0`;
 		const r = await this.sh(script, p, "scandir", { maxBytes: 8 * 1024 * 1024 });
 		const entries: { t: string; name: string }[] = [];
 		for (const rec of r.stdout.toString("utf8").split("\0")) {
