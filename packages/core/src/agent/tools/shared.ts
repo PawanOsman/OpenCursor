@@ -673,6 +673,48 @@ const IS_WIN = process.platform === "win32";
 const shellSessions = new Map<string, ShellSession>();
 const processClosures = new WeakMap<ChildProcess, Promise<void>>();
 const processKills = new WeakMap<ChildProcess, Promise<boolean>>();
+/** When each tracked process was started and when it exited: the only window in which it can have started children. */
+const processLifetimes = new WeakMap<ChildProcess, { started: number; exited?: number }>();
+/**
+ * How long a kill may take before closure is reported as unconfirmed. On Windows the tree kill asks WMI for the process
+ * list, which alone takes several seconds on a busy machine.
+ */
+const PROCESS_CLOSE_TIMEOUT_MS = IS_WIN ? 30_000 : 10_000;
+const WINDOWS_ORPHAN_SWEEPS = 5;
+
+/**
+ * `taskkill /T` kills the tree it found when it looked. A child the shell starts after that survives its parent and
+ * keeps the output pipes open, so the command never closes. Such a child still records the dead shell as its parent:
+ * kill every process that does and was created while the shell was alive (a later process that reuses the pid is not).
+ */
+async function killWindowsOrphans(proc: ChildProcess, closed: Promise<void>): Promise<void> {
+  const pid = proc.pid;
+  if (!pid) return;
+  let done = false;
+  void closed.then(() => { done = true; });
+  for (let sweep = 0; sweep < WINDOWS_ORPHAN_SWEEPS && !done; sweep++) {
+    await Promise.race([closed, new Promise<void>(resolve => setTimeout(resolve, 300))]);
+    if (done) return;
+    const life = processLifetimes.get(proc);
+    const from = (life?.started ?? 0) - 1_000;
+    const to = life?.exited ?? Date.now();
+    const script = [
+      "$epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)",
+      `$from = $epoch.AddMilliseconds(${from}); $to = $epoch.AddMilliseconds(${to})`,
+      `Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}" | ForEach-Object {`,
+      "  $created = $_.CreationDate.ToUniversalTime()",
+      "  if ($created -ge $from -and $created -le $to) { & taskkill.exe /pid $_.ProcessId /T /F | Out-Null }",
+      "}",
+    ].join("\n");
+    await new Promise<void>(resolve => {
+      try {
+        const sweeper = spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, stdio: "ignore" });
+        sweeper.once("close", () => resolve());
+        sweeper.once("error", () => resolve());
+      } catch { resolve(); }
+    });
+  }
+}
 
 /** Get (or lazily create) the shell state for a run key. */
 export function getShellSession(key: string, cwd: string): ShellSession {
@@ -715,6 +757,9 @@ export function spawnShellCommand(command: string, cwd: string): ChildProcess {
 /** Register a pipe or native PTY process before exposing its job handle. */
 export function trackShellProcess(proc: ChildProcess): void {
   processClosures.set(proc, new Promise<void>(resolve => proc.once("close", () => resolve())));
+  const life: { started: number; exited?: number } = { started: Date.now() };
+  processLifetimes.set(proc, life);
+  proc.once("exit", () => { life.exited = Date.now(); });
   if (!IS_WIN && currentExecutionProfile().kind === "local") proc.once("exit", () => { void killShellProcess(proc); });
 }
 
@@ -731,6 +776,7 @@ export function killShellProcess(proc: ChildProcess): Promise<boolean> {
       const killer = spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { windowsHide: true });
       killerClosed = new Promise<void>(resolve => { killer.once("close", () => resolve()); killer.once("error", () => resolve()); });
       killer.on("error", () => { try { proc.kill(); } catch { /* ignore */ } });
+      void killerClosed.then(() => killWindowsOrphans(proc, closed));
     } else if (proc.pid) {
       // Negative pid targets the process group when detached; fall back to the pid.
       try { process.kill(-proc.pid, "SIGKILL"); } catch { proc.kill("SIGKILL"); }
@@ -739,7 +785,7 @@ export function killShellProcess(proc: ChildProcess): Promise<boolean> {
     }
   } catch { /* ignore */ }
   const result = new Promise<boolean>(resolve => {
-    const timer = setTimeout(() => resolve(false), 10_000);
+    const timer = setTimeout(() => resolve(false), PROCESS_CLOSE_TIMEOUT_MS);
     void Promise.all([closed, killerClosed, cleanupExecutionProcess(proc)]).then(([, , cleaned]) => { clearTimeout(timer); resolve(cleaned); });
   });
   processKills.set(proc, result);
@@ -773,7 +819,7 @@ export async function disposeShellSession(key: string): Promise<void> {
   }
   const stopped = await Promise.all(processes.map(proc => killShellProcess(proc)));
   await Promise.all(jobs.filter(sh => sh.done).map(sh => finishShellTranscript(sh)));
-  if (stopped.some(ok => !ok)) throw new Error("Owned shell processes did not close within 10 seconds; termination is unconfirmed.");
+  if (stopped.some(ok => !ok)) throw new Error(`Owned shell processes did not close within ${PROCESS_CLOSE_TIMEOUT_MS / 1000} seconds; termination is unconfirmed.`);
   s.running.clear();
   shellSessions.delete(key);
 }

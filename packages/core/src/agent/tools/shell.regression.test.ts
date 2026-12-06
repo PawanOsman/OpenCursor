@@ -14,7 +14,7 @@ import { once } from "events";
 import type { ToolContext } from "./types";
 import {
   bgShells, disposeShellSession, finishShellTranscript, flushShellTranscript,
-  getOwnedShell, nextShellId, pruneShellJobs, pushShellOutput, readShellTranscript,
+  getOwnedShell, killShellProcess, nextShellId, spawnShellCommand, pruneShellJobs, pushShellOutput, readShellTranscript,
   registerShellJob, SHELL_OUTPUT_LIMITS, shellOutcome, type BgShell,
   waitForShell,
 } from "./shared";
@@ -298,4 +298,20 @@ describe("AwaitShell advertised waits", () => {
     expect((await wait).outcome?.status).toBe("aborted");
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+describe.runIf(process.platform === "win32")("Windows process tree termination", () => {
+  // taskkill cannot reach a child whose shell is already gone; without the orphan sweep this waits out the full kill timeout.
+  it("kills a child that outlived its shell and still holds the output pipes", async () => {
+    const proc = spawnShellCommand(`Start-Process -NoNewWindow -FilePath '${process.execPath}' -ArgumentList '-e','setInterval(function(){},1000)'`, process.cwd());
+    proc.stdout?.resume();
+    proc.stderr?.resume();
+    let closed = false;
+    proc.once("close", () => { closed = true; });
+    await once(proc, "exit");
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(closed).toBe(false);
+    expect(await killShellProcess(proc)).toBe(true);
+    expect(closed).toBe(true);
+  }, 40_000);
 });
