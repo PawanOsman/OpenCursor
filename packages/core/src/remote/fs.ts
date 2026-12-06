@@ -19,7 +19,7 @@ type Errno = "ENOENT" | "EACCES" | "EISDIR" | "ENOTDIR" | "EEXIST" | "ENOTEMPTY"
 export function errnoFrom(stderr: string, p: string, syscall: string): NodeJS.ErrnoException {
 	const t = stderr || "";
 	let code: Errno = "EIO";
-	if (/No such file or directory/i.test(t)) code = "ENOENT";
+	if (/No such file or directory|can't cd to|cannot cd to/i.test(t)) code = "ENOENT";
 	else if (/Permission denied/i.test(t)) code = "EACCES";
 	else if (/Is a directory/i.test(t)) code = "EISDIR";
 	else if (/Not a directory/i.test(t)) code = "ENOTDIR";

@@ -152,6 +152,10 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - name: Unit tests (core + UI, no browser suite)
         run: pnpm run test:unit
+        env:
+          # The default runner temp dir is an 8.3 short path (RUNNER~1), which path-prefix checks do not match.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   desktop-unit-windows:
     runs-on: windows-latest

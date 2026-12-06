@@ -187,7 +187,7 @@ export const OAUTH_ENDPOINTS: ProtocolRecord = {
     iflow: { token: PROVIDER_OAUTH["iflow"]?.tokenUrl, auth: PROVIDER_OAUTH["iflow"]?.authorizeUrl },
     github: { token: PROVIDER_OAUTH["github"]?.tokenUrl, auth: PROVIDER_OAUTH["github"]?.authorizeUrl, deviceCode: PROVIDER_OAUTH["github"]?.deviceCodeUrl },
 };
-function getAppPackageVersion(): string { return "0.2.1"; }
+function getAppPackageVersion(): string { return "0.2.2"; }
 // Kimi Code OAuth / API headers (CLIProxyAPI internal/auth/kimi commonHeaders parity).
 // deviceId must stay stable per connection for the whole OAuth session.
 export function buildKimiHeaders(deviceId: ProtocolValue) {
