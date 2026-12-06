@@ -25,7 +25,7 @@ import { McpOAuthProvider, McpAuthRequiredError, validateMcpRemoteUrl, type McpS
 
 export type McpToolResult = CallToolResult;
 /** Reported to servers as our client version; a test keeps it equal to packages/core/package.json. */
-export const MCP_CLIENT_VERSION = "0.2.2";
+export const MCP_CLIENT_VERSION = "0.2.3";
 export type McpAuthState = "none" | "required" | "authorizing" | "authenticated";
 export interface McpHost {
   secrets: McpSecretStorage;

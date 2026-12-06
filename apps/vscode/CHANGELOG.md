@@ -15,6 +15,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-06
+
 ### Added
 
 - Desktop app: **Check for updates**. A small `metadata.json` file at the root of the repository (its `desktop` section) tells the app when a newer release exists, and a banner at the top of the window offers a **Download** button for the installer for your platform (the portable build for portable installs), a link to what's new, and a way to dismiss that version. The check runs at startup and every few hours, only requests that one public file, and can be turned off in **Settings → General**. `pnpm release:metadata` in `apps/desktop` regenerates the file from the release folder.
