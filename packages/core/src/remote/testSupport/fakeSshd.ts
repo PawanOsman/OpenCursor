@@ -47,8 +47,13 @@ export interface FakeSshd {
 }
 
 export function genKeyPair(passphrase?: string): { private: string; public: string } {
-	const k = utils.generateKeyPairSync("ed25519", passphrase ? { passphrase, cipher: "aes256-ctr", rounds: 16 } as never : undefined);
-	return { private: k.private, public: k.public };
+	// ssh2's ed25519 generator strips every leading zero byte of the encoded public key, so about 1 key in 256
+	// (public key starting with 0x00) comes out one byte short and ssh2 itself rejects it as "Malformed OpenSSH private key".
+	// Keep generating until the key round-trips through the parser.
+	for (let attempt = 0; ; attempt++) {
+		const k = utils.generateKeyPairSync("ed25519", passphrase ? { passphrase, cipher: "aes256-ctr", rounds: 16 } as never : undefined);
+		if (!(utils.parseKey(k.private, passphrase) instanceof Error) || attempt >= 50) return { private: k.private, public: k.public };
+	}
 }
 
 /** Write a private key where ssh accepts it (0600; on Windows the temp dir ACL is user-only). */
