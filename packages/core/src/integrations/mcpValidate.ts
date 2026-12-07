@@ -38,13 +38,12 @@ export const MCP_SECRET_KEY_PATTERN = /key|token|secret|pass|auth|credential/i;
 export const MCP_LIMITS = { args: 200, argBytes: 8192, env: 100, envValueBytes: 32768, headers: 50, headerValueBytes: 8192, commandBytes: 8192, urlBytes: 4096, description: 500, minTimeoutMs: 1000, maxTimeoutMs: 300_000, defaultTimeoutMs: 15_000 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Same rules as validateMcpRemoteUrl (core/integrations/mcpOAuth.ts) without throwing. Returns an error message or undefined. */
 export function mcpUrlProblem(value: string): string | undefined {
   let url: URL;
   try { url = new URL(value); } catch { return "Enter a full URL such as https://example.com/mcp."; }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && LOOPBACK.has(url.hostname))) return "Use HTTPS, or HTTP only for localhost.";
+  if (url.protocol !== "https:" && url.protocol !== "http:") return "Use an http:// or https:// URL.";
   if (url.username || url.password) return "Credentials in the URL are not supported; use a bearer token, headers or OAuth.";
   return undefined;
 }

@@ -89,14 +89,13 @@ it("lists each MCP server for the install consent as name: command args (or its 
 it("drops plugin MCP servers that fail validation with a warning and keeps the valid ones", async () => {
   await fs.writeFile(path.join(source, ".codex-plugin", "plugin.json"), JSON.stringify({ name: "review-tools", version: "1.0.0", skills: "skills", mcpServers: {
     local: { command: "node", args: ["${PLUGIN_ROOT}/server.js"] },
-    plaintext: { url: "http://evil.example/mcp" },
     multiline: { command: "node\nsecond-line" },
   } }));
   const installed = await manager.install(source);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   try {
     expect((await manager.mcpServers()).map((server) => server.name)).toEqual(["plugin-review-tools-local"]);
-    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toMatch(/Dropped MCP server "plaintext" of plugin review-tools[\s\S]*Dropped MCP server "multiline"/);
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toMatch(/Dropped MCP server "multiline" of plugin review-tools/);
     expect((await manager.mcpServers())[0]).toMatchObject({ transport: "stdio", command: "node", args: [`${installed.directory}/server.js`], enabled: true });
   } finally { warn.mockRestore(); }
 });

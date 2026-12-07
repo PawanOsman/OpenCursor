@@ -37,7 +37,7 @@ describe("classifyMcpFailure", () => {
     ["rpc error", err("Invalid request", { code: -32600 }), { config: http }, "protocol"],
     ["404 on http", err("Error POSTing to endpoint (HTTP 404)", { code: 404 }), { config: http }, "protocol"],
     ["banner", err("something odd"), { config: stdio, stdoutNoise: ["Server started on port 3000"] }, "protocol"],
-    ["invalid config", err("Remote MCP requires HTTPS, or HTTP on localhost."), {}, "invalid-config"],
+    ["invalid config", err("Remote MCP requires an http:// or https:// URL."), {}, "invalid-config"],
     ["cancelled flag", err("whatever"), { cancelled: true }, "cancelled"],
     ["abort", Object.assign(new Error("The operation was aborted"), { name: "AbortError" }), {}, "cancelled"],
     ["unknown", err("weird"), {}, "unknown"],

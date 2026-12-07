@@ -54,6 +54,6 @@ it("stores credentials per server identity and invalidates them on logout", asyn
   expect((await f.provider.tokens())?.refresh_token).toBe("test-refresh");
   await f.provider.invalidateCredentials("all");
   expect(await f.provider.tokens()).toBeUndefined(); expect(f.values.size).toBe(0);
-  expect(() => validateMcpRemoteUrl("http://remote.example.test/mcp")).toThrow("HTTPS");
+  expect(() => validateMcpRemoteUrl("ftp://remote.example.test/mcp")).toThrow("http");
   expect(() => validateMcpRemoteUrl("https://user:secret@example.test/mcp")).toThrow("URL credentials");
 });

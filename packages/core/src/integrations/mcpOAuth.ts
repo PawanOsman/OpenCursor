@@ -26,8 +26,7 @@ interface SavedCredentials { client?: OAuthClientInformationMixed; tokens?: OAut
 
 export function validateMcpRemoteUrl(value: string): URL {
   const url = new URL(value);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) throw new Error("Remote MCP requires HTTPS, or HTTP on localhost.");
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Remote MCP requires an http:// or https:// URL.");
   if (url.username || url.password) throw new Error("MCP URL credentials are not supported; use OAuth or configured headers.");
   return url;
 }

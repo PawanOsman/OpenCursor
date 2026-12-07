@@ -49,7 +49,7 @@ export function classifyMcpFailure(error: unknown, context: McpFailureContext = 
   const stdio = context.config?.transport === "stdio" || (!context.config?.transport && !!context.config?.command);
 
   if (context.cancelled || name === "AbortError" || /\bcancel(?:l)?ed\b/i.test(message)) return make("cancelled", "Cancelled", "The test was stopped before it finished.");
-  if (/requires a (?:command|server URL)|requires HTTPS|credentials are not supported|not a valid (?:name|command|URL)/i.test(message) || name === "McpConfigError") {
+  if (/requires a (?:command|server URL)|requires an http|credentials are not supported|not a valid (?:name|command|URL)/i.test(message) || name === "McpConfigError") {
     return make("invalid-config", "The server definition is not valid", message || "Check the highlighted fields.", detail);
   }
   if (code === "ENOENT" || /ENOENT|is not recognized as an internal or external command|command not found|not found (?:in|on) PATH|cannot find the (?:path|file)/i.test(haystack) && stdio) {

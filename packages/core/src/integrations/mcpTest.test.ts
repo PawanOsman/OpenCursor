@@ -266,8 +266,8 @@ describe("McpTestRunner (http fixture on loopback)", () => {
     expect(result()).toMatchObject({ ok: false, failure: { kind: "network" } });
   });
 
-  it("rejects non-loopback http URLs as invalid config", async () => {
-    await runner.start("http-0006", { name: "h", transport: "http", url: "http://example.com/mcp" });
+  it("rejects non-http URLs as invalid config", async () => {
+    await runner.start("http-0006", { name: "h", transport: "http", url: "ftp://example.com/mcp" });
     expect(result()).toMatchObject({ ok: false, failure: { kind: "invalid-config" } });
   });
 });

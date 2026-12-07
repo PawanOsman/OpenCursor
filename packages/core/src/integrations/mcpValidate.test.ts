@@ -39,7 +39,7 @@ describe("validateMcpServerConfig", () => {
     [{ name: "a", transport: "stdio", command: "x", timeoutMs: 5 }, "timeoutMs"],
     [{ name: "a", transport: "stdio", command: "x", scope: "global" }, "scope"],
     [{ name: "a", transport: "http", url: "" }, "url"],
-    [{ name: "a", transport: "http", url: "http://example.com" }, "url"],
+    [{ name: "a", transport: "http", url: "ftp://example.com" }, "url"],
     [{ name: "a", transport: "http", url: "https://user:pw@example.com" }, "url"],
     [{ name: "a", transport: "http", url: "https://e.com", headers: { "Bad Header": "v" } }, "headers"],
     [{ name: "a", transport: "http", url: "https://e.com", headers: { A: "line\nbreak" } }, "headers"],
@@ -58,6 +58,8 @@ describe("validateMcpServerConfig", () => {
   it("mcpUrlProblem and mcpNameTaken", () => {
     expect(mcpUrlProblem("https://a.b/mcp")).toBeUndefined();
     expect(mcpUrlProblem("nope")).toMatch(/full URL/);
+    expect(mcpUrlProblem("http://192.168.1.5:8080/mcp")).toBeUndefined();
+    expect(mcpUrlProblem("ftp://a.b/mcp")).toMatch(/http/);
     expect(mcpNameTaken("Alpha", ["alpha", "b"])).toBe(true);
     expect(mcpNameTaken("alpha", ["alpha"], "ALPHA")).toBe(false);
   });
