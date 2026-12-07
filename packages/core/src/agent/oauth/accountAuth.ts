@@ -17,7 +17,7 @@ import { withAuthSignal, authFetch } from "./auth/network.js";
 import { fetchKiroProfileArn } from "./auth/providerHelpers.js";
 import * as xiaomi from "./auth/providers/xiaomi-mimo.js";
 import * as refresh from "./auth/refresh/providers.js";
-import { isHttpsOrLoopback } from "../../shared/urlPolicy";
+import { isHttpUrl } from "../../shared/urlPolicy";
 
 export interface OAuthLoginOptions { clientId?: string; baseUrl?: string; token?: string; machineId?: string; region?: string; startUrl?: string; providerSpecificData?: Record<string, unknown> }
 export type AccountLoginState = Pick<OAuthStatus, "authorizationUrl" | "loginMethod" | "userCode" | "verificationUri" | "expiresAt">;
@@ -77,7 +77,7 @@ export class AccountLogin {
     if (kind === "gitlab") {
       if (!this.options.clientId?.trim()) throw new Error("Enter your GitLab OAuth application client ID.");
       const url = new URL(this.options.baseUrl || "https://gitlab.com");
-      if (!isHttpsOrLoopback(url) || url.username || url.password) throw new Error("Enter a valid GitLab HTTPS server URL (HTTP only for localhost).");
+      if (!isHttpUrl(url) || url.username || url.password) throw new Error("Enter a valid GitLab server URL (http:// or https://) without credentials.");
     }
     if (this.state.loginMethod === "import-token") {
       this.config = this.provider.config;
@@ -251,7 +251,7 @@ export async function refreshProviderAccount(account: OAuthAccount, signal: Abor
       // The persisted server URL receives the refresh token: apply the sign-in rule again.
       let server: URL | undefined;
       try { server = new URL(String(data.baseUrl || "https://gitlab.com")); } catch { /* rejected below */ }
-      if (!server || !isHttpsOrLoopback(server) || server.username || server.password) throw new Error("This GitLab account's server URL is not HTTPS. Reconnect it in Providers.");
+      if (!server || !isHttpUrl(server) || server.username || server.password) throw new Error("This GitLab account's server URL is not valid. Reconnect it in Providers.");
       const response = await authFetch(`${String(data.baseUrl || "https://gitlab.com").replace(/\/$/, "")}/oauth/token`, {
         method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: account.refreshToken, client_id: String(data.clientId || "") }),

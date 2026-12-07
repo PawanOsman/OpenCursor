@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { getProviderApiKeys, PROVIDER_PRESETS, type FeatureConfig, type FeatureStore, type ProviderConfig, type ProviderKind } from "./featureStore";
 import type { SettingsManager } from "./settingsManager";
-import { isHttpsOrLoopback } from "../shared/urlPolicy";
+import { isHttpUrl } from "../shared/urlPolicy";
 
 function nextKeyLabel(keys: { label: string }[]): string {
   const labels = new Set(keys.map(key => key.label));
@@ -33,14 +33,14 @@ export interface ProviderKeyAction {
 
 class ValidationError extends Error {}
 
-/** A user-supplied provider endpoint: HTTPS (HTTP only on loopback), no credentials, query, fragment or placeholders. Returns it without trailing slashes. */
+/** A user-supplied provider endpoint: http or https on any host, no credentials, query, fragment or placeholders. Returns it without trailing slashes. */
 function parseProviderEndpoint(value: unknown): string {
   try {
     const input = typeof value === "string" ? value.trim() : "";
     const url = new URL(input);
-    if (!isHttpsOrLoopback(url) || !url.hostname || url.username || url.password || url.search || url.hash || /[{}]/.test(input)) throw new Error();
+    if (!isHttpUrl(url) || !url.hostname || url.username || url.password || url.search || url.hash || /[{}]/.test(input)) throw new Error();
     return input.replace(/\/+$/, "");
-  } catch { throw new ValidationError("Enter your provider's complete HTTPS endpoint (HTTP only for localhost) without credentials or placeholders."); }
+  } catch { throw new ValidationError("Enter your provider's complete http:// or https:// endpoint without credentials or placeholders."); }
 }
 
 type SecretStore = Pick<SettingsManager, "getProviderKey" | "setProviderKey">;

@@ -29,7 +29,7 @@ describe("providers arriving through saveFeatures", () => {
     expect(config.providers).toHaveLength(1);
   });
   it("validates the endpoint of a new provider like a changed one", async () => {
-    for (const baseUrl of ["http://evil.example/v1", "https://u:p@evil.example/v1", "https://evil.example/{x}", "ftp://x"]) {
+    for (const baseUrl of ["https://u:p@evil.example/v1", "https://evil.example/{x}", "ftp://x"]) {
       await expect(store.saveFeatures({ providers: [victim(), attacker({ baseUrl })] }), baseUrl).rejects.toThrow();
     }
     expect(config.providers).toHaveLength(1);

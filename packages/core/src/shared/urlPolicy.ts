@@ -7,13 +7,12 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
 /**
- * Endpoints that receive credentials must be encrypted in transit: `https:` anywhere, or plain
- * `http:` only when the host is this machine (`localhost`, `127.0.0.1`, `[::1]`).
+ * Provider and server endpoints may use `https:` or plain `http:` on any host: self-hosted gateways,
+ * LAN servers (LM Studio, vLLM, LiteLLM, a company proxy) and containers are often reachable only over
+ * HTTP. Other schemes are refused. A saved provider that already holds a key still asks for confirmation
+ * before its address changes, so a key cannot be redirected silently.
  */
-export function isHttpsOrLoopback(url: URL): boolean {
-  if (url.protocol === "https:") return true;
-  return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+export function isHttpUrl(url: URL): boolean {
+  return url.protocol === "https:" || url.protocol === "http:";
 }

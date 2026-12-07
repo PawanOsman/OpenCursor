@@ -16,7 +16,7 @@ import { evaluate, type EvaluationCase } from "./evaluate";
 import { configureFileMutationStorage } from "../stores/fileMutations";
 import { pendingChanges } from "../stores/pendingChanges";
 import { initRuntimeDeps } from "../runtimeDeps";
-import { isHttpsOrLoopback } from "../shared/urlPolicy";
+import { isHttpUrl } from "../shared/urlPolicy";
 
 async function main(): Promise<void> {
   const [command, configPath, manifestPath, reportPath] = process.argv.slice(2);
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   const config = JSON.parse(await fs.readFile(path.resolve(configPath), "utf8")) as WorkerOptions;
   if (!config.directory || !config.repositories || !Object.keys(config.repositories).length || !config.models?.length || !config.apiBaseUrl) throw new Error("Configure directory, repositories, models and apiBaseUrl");
   const endpoint = new URL(config.apiBaseUrl);
-  if (!isHttpsOrLoopback(endpoint) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Provider endpoint must be an HTTPS URL (HTTP only for localhost) without embedded credentials or query parameters");
+  if (!isHttpUrl(endpoint) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Provider endpoint must be an http:// or https:// URL without embedded credentials or query parameters");
   if (config.execution?.kind === "local" && process.env.OPENCURSOR_TRUSTED_LOCAL_WORKER !== "1") throw new Error("Host execution requires OPENCURSOR_TRUSTED_LOCAL_WORKER=1. Default container execution requires Docker and a pre-pulled image.");
   config.directory = path.resolve(path.dirname(path.resolve(configPath)), config.directory);
   for (const [name, root] of Object.entries(config.repositories)) config.repositories[name] = path.resolve(path.dirname(path.resolve(configPath)), root);

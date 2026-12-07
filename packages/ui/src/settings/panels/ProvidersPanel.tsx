@@ -373,10 +373,10 @@ function GitLabAccountSetup({ onClose, onConnect }: { onClose: () => void; onCon
     event.preventDefault();
     try {
       const url = new URL(baseUrl.trim());
-      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error();
+      if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || url.search || url.hash) throw new Error();
       if (!clientId.trim()) { setError("Enter your GitLab OAuth application ID."); return; }
       onConnect({ clientId: clientId.trim(), baseUrl: url.href.replace(/\/+$/, "") });
-    } catch { setError("Enter an HTTPS GitLab URL without credentials or query parameters."); }
+    } catch { setError("Enter an http:// or https:// GitLab URL without credentials or query parameters."); }
   };
   return <SettingsDialog title="Connect GitLab Duo" onClose={onClose} className="provider-connection"><form onSubmit={submit}>
     <div className="modal-body">

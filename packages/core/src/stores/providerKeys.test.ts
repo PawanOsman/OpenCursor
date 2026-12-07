@@ -219,7 +219,7 @@ describe("provider API key persistence", () => {
 
   it("requires and validates tenant endpoints before storing an API key", async () => {
     for (const baseUrl of [undefined, "https://example.test/{accountId}/v1", "https://user:pass@example.test/v1", "https://example.test/v1?key=secret", "file:///tmp/local"]) {
-      await expect(store.action({ action: "add", providerId: "popular:cloudflare-ai", kind: "cloudflare-ai", apiKey: "key", baseUrl })).rejects.toThrow("complete HTTP");
+      await expect(store.action({ action: "add", providerId: "popular:cloudflare-ai", kind: "cloudflare-ai", apiKey: "key", baseUrl })).rejects.toThrow("complete http");
     }
     expect(write).not.toHaveBeenCalled();
     const baseUrl = "https://api.cloudflare.com/client/v4/accounts/account-fixture/ai/v1";
@@ -234,20 +234,19 @@ describe("provider API key persistence", () => {
     expect(config.providers[0].baseUrl).toBe("https://api.deepseek.com/v1");
   });
 
-  it("requires HTTPS, or HTTP on loopback, for a tenant endpoint", async () => {
+  it("accepts http or https on any host for a tenant endpoint, and rejects other schemes", async () => {
     const add = (baseUrl: string) => store.action({ action: "add", providerId: "popular:cloudflare-ai", kind: "cloudflare-ai", apiKey: "key", baseUrl });
-    await expect(add("http://api.example.test/v1")).rejects.toThrow("complete HTTPS");
-    await expect(add("http://192.168.1.5/v1")).rejects.toThrow("complete HTTPS");
+    await expect(add("ftp://api.example.test/v1")).rejects.toThrow("complete http");
     expect(write).not.toHaveBeenCalled();
-    await add("http://127.0.0.1:8080/v1");
-    expect(config.providers[0].baseUrl).toBe("http://127.0.0.1:8080/v1");
+    await add("http://192.168.1.5:8080/v1");
+    expect(config.providers[0].baseUrl).toBe("http://192.168.1.5:8080/v1");
   });
 
-  it("rejects a saved base-URL change that is not HTTPS or loopback, so a stored key cannot be redirected", async () => {
+  it("rejects a saved base-URL change with credentials, a query or a non-http scheme", async () => {
     await add();
     const saved = config.providers[0].baseUrl;
-    for (const baseUrl of ["http://attacker.example.test/v1", "https://user:pass@attacker.example.test/v1", "https://attacker.example.test/v1?x=1", "ftp://attacker.example.test", "not a url", ""]) {
-      await expect(store.saveFeatures({ providers: [{ ...config.providers[0], baseUrl }] }), baseUrl).rejects.toThrow("complete HTTPS");
+    for (const baseUrl of ["https://user:pass@attacker.example.test/v1", "https://attacker.example.test/v1?x=1", "ftp://attacker.example.test", "not a url", ""]) {
+      await expect(store.saveFeatures({ providers: [{ ...config.providers[0], baseUrl }] }), baseUrl).rejects.toThrow("complete http");
     }
     expect(config.providers[0].baseUrl).toBe(saved);
     expect(values.size).toBe(1);

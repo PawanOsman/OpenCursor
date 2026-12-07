@@ -173,19 +173,21 @@ describe("OpenCursor OAuth login adapters", () => {
     expect(JSON.stringify(session.state)).not.toContain("fixture-zed-access");
   });
 
-  it("requires HTTPS, or HTTP on loopback, for the GitLab server before any request is made", async () => {
+  it("accepts an http or https GitLab server, and rejects credentials or other schemes before any request is made", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
-    for (const baseUrl of ["http://gitlab.example.test", "http://192.168.1.5", "https://user:pass@gitlab.example.test", "ftp://gitlab.example.test"]) {
-      await expect(setup("gitlab", { clientId: "application-id", baseUrl }).session.start()).rejects.toThrow("GitLab HTTPS server URL");
+    for (const baseUrl of ["https://user:pass@gitlab.example.test", "ftp://gitlab.example.test"]) {
+      await expect(setup("gitlab", { clientId: "application-id", baseUrl }).session.start()).rejects.toThrow("GitLab server URL");
     }
-    await setup("gitlab", { clientId: "application-id", baseUrl: "http://localhost:8080" }).session.start();
+    for (const baseUrl of ["http://localhost:8080", "http://192.168.1.5", "http://gitlab.example.test"]) {
+      await setup("gitlab", { clientId: "application-id", baseUrl }).session.start();
+    }
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("refuses to send a GitLab refresh token to a persisted non-HTTPS server", async () => {
+  it("refuses to send a GitLab refresh token to a persisted server URL that is not http or https", async () => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
-    const account: OAuthAccount = { id: "gitlab:fixture", kind: "gitlab", accessToken: "old", refreshToken: "refresh", expiresAt: 0, providerSpecificData: { baseUrl: "http://gitlab.example.test", clientId: "app" } };
-    await expect(refreshProviderAccount(account, new AbortController().signal)).rejects.toThrow("not HTTPS");
+    const account: OAuthAccount = { id: "gitlab:fixture", kind: "gitlab", accessToken: "old", refreshToken: "refresh", expiresAt: 0, providerSpecificData: { baseUrl: "ftp://gitlab.example.test", clientId: "app" } };
+    await expect(refreshProviderAccount(account, new AbortController().signal)).rejects.toThrow("not valid");
     expect(fetch).not.toHaveBeenCalled();
   });
 
