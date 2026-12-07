@@ -22,7 +22,7 @@ const tokenKey = (endpoint: string) => "ocursor.workerToken." + createHash("sha2
 
 export function registerRemoteJobs(context: vscode.ExtensionContext): void {
   const configure = async (): Promise<RemoteJobClient | undefined> => {
-    const value = await vscode.window.showInputBox({ title: "Configure remote worker", prompt: "Worker origin. Use localhost for an SSH tunnel, or HTTPS for a remote server.", value: context.globalState.get(endpointKey, "http://127.0.0.1:7337"), validateInput: value => { try { workerEndpoint(value); return undefined; } catch (error) { return String((error as Error).message); } } });
+    const value = await vscode.window.showInputBox({ title: "Configure remote worker", prompt: "Worker origin (http:// or https://).", value: context.globalState.get(endpointKey, "http://127.0.0.1:7337"), validateInput: value => { try { workerEndpoint(value); return undefined; } catch (error) { return String((error as Error).message); } } });
     if (value === undefined) return;
     const endpoint = workerEndpoint(value);
     const token = await vscode.window.showInputBox({ title: "Worker bearer token", prompt: "Stored in VS Code SecretStorage.", password: true, value: await context.secrets.get(tokenKey(endpoint)), validateInput: value => value.length >= 32 && !/[\r\n]/.test(value) ? undefined : "Enter a token of at least 32 characters." });

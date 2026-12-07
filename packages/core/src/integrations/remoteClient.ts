@@ -11,8 +11,7 @@ import type { JobRequest, JobState } from "../worker/jobs";
 
 export function workerEndpoint(value: string): string {
   const url = new URL(value.trim());
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname.toLowerCase());
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) throw new Error("Use HTTPS for remote workers, or HTTP on localhost through an SSH tunnel.");
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Use an http:// or https:// URL for remote workers.");
   if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) throw new Error("Enter only the worker origin, without credentials, path, query or fragment.");
   return url.origin;
 }

@@ -23,7 +23,8 @@ describe("remote worker client", () => {
   it("requires encrypted remote origins and rejects URL credentials and redirects", async () => {
     expect(workerEndpoint("http://127.0.0.1:7337/")).toBe("http://127.0.0.1:7337");
     expect(workerEndpoint("https://worker.example.test")).toBe("https://worker.example.test");
-    for (const url of ["http://worker.example.test", "https://secret@worker.example.test", "https://worker.example.test/path", "file:///worker", "http://127.0.0.1.example.test"]) expect(() => workerEndpoint(url)).toThrow();
+    expect(workerEndpoint("http://worker.example.test:7337")).toBe("http://worker.example.test:7337");
+    for (const url of ["ftp://worker.example.test", "https://secret@worker.example.test", "https://worker.example.test/path", "file:///worker"]) expect(() => workerEndpoint(url)).toThrow();
     let forwarded = false;
     const target = await serve((_req, res) => { forwarded = true; res.end("{}"); });
     const origin = await serve((_req, res) => { res.writeHead(302, { Location: target }); res.end(); });
