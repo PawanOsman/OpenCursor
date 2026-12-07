@@ -62,6 +62,30 @@ describe("deriveTasks", () => {
   });
 });
 
+describe("calls whose process has exited during a live run", () => {
+  const snapshot = (callId: string, name: string, jobId?: string) => tool({ callId, name, input: { command: "pip install torch" }, outcome: { status: "running", processStatus: "running", jobId } });
+  const turns = [assistant(snapshot("s1", "Shell", "sh1"), snapshot("a1", "AwaitShell", "sh1"), snapshot("s2", "Shell", "sh2"), snapshot("n", "Shell"))];
+
+  it("counts only the calls whose job the host still reports alive", () => {
+    expect(deriveTasks(turns, true, new Set(["sh2"])).map(i => [i.callId, i.status])).toEqual([["s1", "completed"], ["a1", "completed"], ["s2", "running"], ["n", "running"]]);
+    expect(countRunning(turns, true, new Set())).toBe(1);
+    expect(countRunning(turns, true, new Set(["sh1", "sh2"]))).toBe(4);
+  });
+
+  it("falls back to the snapshot until the host has reported anything", () => {
+    expect(countRunning(turns, true, undefined)).toBe(4);
+  });
+
+  it("never lets the host list revive a call that returned finished, or override one still in flight", () => {
+    const mixed = [assistant(
+      tool({ callId: "done", name: "Shell", input: { command: "ls" }, outcome: { status: "completed", processStatus: "completed", jobId: "sh9" } }),
+      tool({ callId: "flight", name: "Shell", input: { command: "sleep 9" }, status: "running" }),
+    )];
+    expect(deriveTasks(mixed, true, new Set()).map(i => i.status)).toEqual(["completed", "running"]);
+    expect(deriveTasks(mixed, true, new Set(["sh9"])).map(i => i.status)).toEqual(["completed", "running"]);
+  });
+});
+
 describe("interrupted subagents", () => {
   it("are neither running nor stoppable, and carry the id to resume", () => {
     const turns = [assistant(tool({ callId: "w1", name: "Task", input: { description: "Worker" }, subStatus: "interrupted" }), tool({ callId: "w2", name: "Task", input: { description: "Again", resume: "w0" }, subStatus: "interrupted" }))];

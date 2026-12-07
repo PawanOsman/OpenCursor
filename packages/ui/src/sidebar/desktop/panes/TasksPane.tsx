@@ -54,12 +54,12 @@ function TaskRow({ task, now, onStop, onOpen, onResume }: { task: TaskItem; now:
 }
 
 export function TasksPane({ expanded, onExpand, onClose }: PaneProps) {
-  const { turns, conversationId, running: live, actions } = useDesktopSession();
+  const { turns, conversationId, running: live, liveJobs, actions } = useDesktopSession();
   const [cleared, setCleared] = usePersistedState<Cleared>("tasks", {}, isCleared);
   const [finishedOpen, setFinishedOpen] = React.useState(true);
   const conversationKey = conversationId ?? "new";
   const clearedSet = React.useMemo(() => new Set(cleared[conversationKey] ?? []), [cleared, conversationKey]);
-  const tasks = React.useMemo(() => deriveTasks(turns, live), [turns, live]);
+  const tasks = React.useMemo(() => deriveTasks(turns, live, liveJobs), [turns, live, liveJobs]);
   const { running, finished } = React.useMemo(() => groupTasks(tasks, clearedSet), [tasks, clearedSet]);
 
   const [now, setNow] = React.useState(() => Date.now());

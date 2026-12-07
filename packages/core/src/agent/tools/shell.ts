@@ -14,7 +14,7 @@ import { spawnPtyCommand, getInteractiveTerminal, terminalDimensions } from "../
 import {
   nextShellId, registerShellJob, getOwnedShell, shellOutcome,
   finishShellTranscript, waitForShell, renderShell, pushShellOutput,
-  getShellSession, spawnShellCommand, trackShellProcess, killShellProcess, applyCwdSideEffect, notifyShellSettled, notifyDetachedShellStarted, safeUserRegex,
+  getShellSession, spawnShellCommand, trackShellProcess, killShellProcess, applyCwdSideEffect, notifyShellSettled, notifyShellActivity, notifyDetachedShellStarted, safeUserRegex,
   type BgShell, type ShellNotify,
 } from "./shared";
 
@@ -132,6 +132,7 @@ export const runTerminalTool = defineTool("Shell", true, async (input, abortSign
     return failure(error instanceof Error ? error.message : String(error));
   }
   recordOutcome(ctx, callId, shellOutcome(sh));
+  notifyShellActivity();
   const live = makeLiveStream(sh, callId, ctx);
   sh.onChunk = live.update;
   const result = (): ToolResult => {

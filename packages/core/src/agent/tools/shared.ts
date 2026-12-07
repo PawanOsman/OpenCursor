@@ -829,6 +829,7 @@ export function notifyShellSettled(sh: BgShell): void {
   for (const listener of [...(sh.settleListeners ?? [])]) {
     try { listener(); } catch { /* a waiter must not interrupt settlement */ }
   }
+  notifyShellActivity();
   if (sh.detached) for (const listener of [...detachedListeners]) {
     try { listener(sh); } catch { /* a host listener must not interrupt settlement */ }
   }
@@ -844,6 +845,26 @@ export function notifyDetachedShellStarted(sh: BgShell): void {
   for (const listener of [...detachedListeners]) {
     try { listener(sh); } catch { /* a host listener must not interrupt the command */ }
   }
+}
+
+const shellActivityListeners = new Set<() => void>();
+/** Hosts subscribe to learn that some command (foreground or background) started or exited, to refresh what they list as alive. */
+export function onShellActivity(listener: () => void): () => void {
+  shellActivityListeners.add(listener);
+  return () => { shellActivityListeners.delete(listener); };
+}
+export function notifyShellActivity(): void {
+  for (const listener of [...shellActivityListeners]) {
+    try { listener(); } catch { /* a host listener must not interrupt the command */ }
+  }
+}
+
+/**
+ * Ids of every command of one conversation whose process is still alive, foreground calls that returned early included.
+ * A returned tool call carries only a snapshot of its process, so this is what tells a UI that the process has since exited.
+ */
+export function liveShellIds(ownerKey: string): string[] {
+  return [...bgShells.values()].filter(sh => !sh.done && sh.ownerKey === ownerKey).map(sh => sh.id);
 }
 
 /** Background commands of one conversation that are still running. */

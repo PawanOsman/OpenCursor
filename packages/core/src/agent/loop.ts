@@ -1115,8 +1115,9 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 		// Hard cap: even with autoContinue, never exceed this absolute maximum
 		// to prevent infinite loops (e.g. stuck in nudge echo chamber).
 		const HARD_CAP = Math.max(stepLimit, MAX_STEPS) * 2;
+		const autoOn = () => opts.isAutoContinue ? opts.isAutoContinue() : autoContinue === true;
 		const canContinueAt = (step: number) => !signal.aborted && !budgetExhausted()
-			&& step < HARD_CAP && (autoContinue || step < stepLimit);
+			&& step < HARD_CAP && (autoOn() || step < stepLimit);
 		const consumeSteering = async (nextStep: number): Promise<boolean> => {
 			if (!canContinueAt(nextStep)) return false;
 			const messages = await opts.drainSteering?.() ?? [];
@@ -1136,6 +1137,7 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 			return consumed;
 		};
 		let hitStepLimit = false;
+		let stepsTaken = stepLimit;
 		for (let step = 0; ; step++) {
 			if (budgetExhausted()) {
 				if (opts.goal) opts.goal.status = "budgetLimited";
@@ -1145,8 +1147,9 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 				pushSystemNote(finalText);
 				break;
 			}
-			if (step >= HARD_CAP || (!autoContinue && step >= stepLimit)) {
+			if (step >= HARD_CAP || (!autoOn() && step >= stepLimit)) {
 				hitStepLimit = true;
+				stepsTaken = step;
 				break;
 			}
 			if (signal.aborted) {
@@ -1917,7 +1920,7 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 		// Paused at the step limit with work still in flight → surface a Continue
 		// prompt in the chat instead of silently finishing.
 		if (hitStepLimit) {
-			emit({ type: "max-steps", steps: stepLimit });
+			emit({ type: "max-steps", steps: stepsTaken });
 		}
 		// Usage is emitted per step above (live ring + per-step usage tracking).
 		// Safety net: if any background subagents are still unsettled (e.g. hit MAX_STEPS

@@ -20,6 +20,8 @@ export interface IpcHost {
   validSender(event: IpcMainEvent | IpcMainInvokeEvent): void;
   /** Sends to the main window only (never broadcast to the settings window). */
   send(channel: string, payload: unknown): void;
+  /** True when the call came from a signed-in browser rather than the desktop window. Unset in tests: every caller is the window. */
+  fromRemote?(event: IpcMainEvent | IpcMainInvokeEvent): boolean;
 }
 
 /** Desktop APIs belong to the main chat window; the settings window shares the preload but gets nothing. */

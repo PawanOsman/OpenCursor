@@ -89,6 +89,24 @@ describe("running tasks above the composer", () => {
     expect(container.querySelector(".tasks-output")).toBeNull();
   });
 
+  it("drops commands whose process exited while the run is still going instead of letting them pile up", () => {
+    const snapshot = (callId: string, name: string, jobId: string) => ({ kind: "tool", callId, name, status: "completed", input: { command: `install ${jobId}` }, outcome: { status: "running", processStatus: "running", jobId } });
+    message({
+      type: "initialState", activeId: "A", mode: "agent", selectedModel: "api::model-A", runningConvIds: ["A"], personas: [], activePersonaId: "default",
+      turns: [{ role: "user", text: "Train it" }, { role: "assistant", startedAt: 1, blocks: [snapshot("c1", "Shell", "sh1"), snapshot("c2", "AwaitShell", "sh1"), snapshot("c3", "Shell", "sh2"), snapshot("c4", "Shell", "sh3")] }],
+    });
+    // Nothing reported yet: the snapshots are all there is.
+    expect(header()?.textContent).toContain("4 tasks running");
+    act(() => header()!.click());
+    expect(rows()).toHaveLength(4);
+    // The host says only sh3's process is alive: the other three exited after their calls returned.
+    message({ type: "workflowState", queues: {}, goals: {}, liveShells: { A: ["sh3"] } });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain("install sh3");
+    message({ type: "workflowState", queues: {}, goals: {}, liveShells: {} });
+    expect(header()).toBeNull();
+  });
+
   it("stops a background command from its row", () => {
     withTasks("finished");
     message({ type: "workflowState", queues: {}, goals: {}, background: { A: [job] } });

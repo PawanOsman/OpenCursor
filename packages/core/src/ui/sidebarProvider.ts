@@ -15,7 +15,7 @@ import { wrapNotification } from "../agent/notificationText";
 import type { DetachedAgent, DetachHost, RunNotification } from "../agent/loopTypes";
 import type { ContextState } from "../agent/contextState";
 import type { Collaborator } from "../agent/collaborationState";
-import { bgShells, detachedShells, killShellProcess, onDetachedShellChange, renderShell, stopDetachedShells, type BgShell } from "../agent/tools/shared";
+import { bgShells, detachedShells, killShellProcess, liveShellIds, onDetachedShellChange, onShellActivity, renderShell, stopDetachedShells, type BgShell } from "../agent/tools/shared";
 import { NO_FOLDER_INSTRUCTIONS, withNoFolderTools } from "../agent/noFolder";
 import { AgentEvent, Mode, Attachment } from "../agent/types";
 import { generateTitle, pickModel } from "../agent/provider";
@@ -185,6 +185,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       // A command that was stopped on purpose (KillShell, the Stop button, shutdown) has nothing to report.
       if (sh.done && sh.status !== "aborted" && sh.ownerKey) void this._notifyConversation(sh.ownerKey, backgroundCommandNote(sh)).catch((error) => logError("background.notify", error, { conversationId: sh.ownerKey }));
     }) });
+    // Any command starting or exiting changes which tool calls still have a live process behind them.
+    this._disposables.push({ dispose: onShellActivity(() => this._sendWorkflowState()) });
     this._store = new ConversationHub(folderOptions
       ? { context, backend: folderOptions.backend, initialFolder: folderOptions.initialFolder }
       : { store: new ConversationStore(context) });
@@ -421,6 +423,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       parked: conversations.filter(c => { const live = this._sessions.get(c.id); return !!live?.parked && !live.settled; }).map(c => c.id),
       // Background commands still running, per conversation.
       background: Object.fromEntries(conversations.map(c => [c.id, detachedShells(c.id).map(sh => ({ id: sh.id, title: sh.description || sh.command, command: sh.command, startedAt: sh.startedAt }))]).filter(([, jobs]) => (jobs as unknown[]).length)),
+      // Every command whose process is still alive, so a tool call's one-time "still running" snapshot can be told apart from a live process.
+      liveShells: Object.fromEntries(conversations.map(c => [c.id, liveShellIds(c.id)]).filter(([, ids]) => (ids as string[]).length)),
       goals: Object.fromEntries(conversations.filter((c) => c.goal).map((c) => [c.id, c.goal])),
     });
   }
@@ -3552,6 +3556,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         maxTokens: settings.maxResponseLength > 0 ? settings.maxResponseLength : undefined,
         maxSteps: features.maxAgentSteps > 0 ? features.maxAgentSteps : undefined,
         autoContinue: features.autoContinue === true,
+        isAutoContinue: () => this.featureStore.get().autoContinue === true,
         // Note: modelId (not prov.model — that's the gguf basename for llama.cpp).
         contextTokens: this._contextTokensFor(modelId, modelKind),
         modelParams: optionsToParams(overlayModelOptions(this.featureStore.optionsFor(prov.model, modelKind), sessionRun.modelOptions[modelId])),

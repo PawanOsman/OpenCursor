@@ -7,8 +7,11 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
-import { app } from "electron";
-import type { IpcHost } from "./ipcCommon";
+import { app, clipboard, type IpcMainInvokeEvent } from "electron";
+import { getRemoteAccessHost } from "@opencursor/core/shared/remoteAccessHost";
+import { copySignInLink, remoteState, setRemote } from "./remoteSwitch";
+import { handle, type IpcHost } from "./ipcCommon";
+import { fail } from "./guard";
 import { registerFsApi, cancelSearches } from "./fsApi";
 import { registerGitApi } from "./gitApi";
 import { disposeTerminals, registerTerminalApi } from "./terminalApi";
@@ -50,6 +53,16 @@ export function registerDesktopIpc(host: IpcHost, folders: FolderStore, prompts?
     checkForUpdate: () => updates.check(),
   });
   registerSshApi(host);
+  // The title bar's web access switch. What is exposed on this PC is the desktop window's call, never a browser's.
+  const desktopOnly = (event: IpcMainInvokeEvent) => {
+    if (host.fromRemote?.(event)) fail("BAD_ARGUMENT", "Web access can only be changed from the OpenCursor Desktop window, not from a browser.");
+    const remote = getRemoteAccessHost();
+    if (!remote) fail("INTERNAL", "Web access is not available.");
+    return remote;
+  };
+  handle(host, "desktop:remote:state", event => remoteState(desktopOnly(event)));
+  handle(host, "desktop:remote:set", (event, on) => setRemote(desktopOnly(event), on === true));
+  handle(host, "desktop:remote:copyLink", event => copySignInLink(desktopOnly(event), text => clipboard.writeText(text)));
   return async () => {
     cancelSearches();
     disposeBrowsers();

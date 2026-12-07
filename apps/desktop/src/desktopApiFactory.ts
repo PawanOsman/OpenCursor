@@ -142,6 +142,11 @@ export function createDesktopApi({ call, post, subscribe }: DesktopTransport): D
       setUpdateChecks: enabled => call("desktop:system:updateChecks", enabled),
     },
     update: { check: () => call("desktop:update:check") },
+    remote: {
+      state: () => call("desktop:remote:state"),
+      set: on => call("desktop:remote:set", on),
+      copyLink: () => call("desktop:remote:copyLink"),
+    },
     prefs: {
       all: () => call("desktop:prefs:all"),
       set: (name, value) => call("desktop:prefs:set", name, value),

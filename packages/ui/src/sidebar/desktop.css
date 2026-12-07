@@ -94,6 +94,7 @@ html[data-web] .dk-chrome { padding-right: var(--sp-4); }
 .dk-chrome button,
 .dk-chrome .more-menu,
 .dk-chrome .more-menu-wrap,
+.dk-chrome .dk-remote,
 .dk-chrome [role="toolbar"] {
 	-webkit-app-region: no-drag;
 }
@@ -229,6 +230,119 @@ html[data-web] .dk-chrome { padding-right: var(--sp-4); }
 	align-items: center;
 	flex: 0 0 auto;
 	gap: 2px;
+}
+/* Web access switch in the title row: globe + name + switch, then the copy-link button while on. */
+.dk-remote {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	flex: 0 0 auto;
+	gap: 2px;
+}
+.dk-remote-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--sp-3);
+	height: 30px;
+	padding: 0 var(--sp-4);
+	border-radius: var(--r-md);
+	color: var(--fg-dim);
+	font-size: var(--fs-sm);
+	cursor: pointer;
+}
+.dk-remote-switch:hover {
+	background: var(--hover);
+	color: var(--fg);
+}
+.dk-remote-switch input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	opacity: 0;
+}
+.dk-remote-track {
+	position: relative;
+	width: 26px;
+	height: 14px;
+	flex: 0 0 auto;
+	border: 1px solid var(--line);
+	border-radius: var(--r-full);
+	background: var(--surface-3);
+	transition: background-color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.dk-remote-track::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 2px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--fg-dim);
+	transform: translateY(-50%);
+	transition: transform var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+.dk-remote-switch input:checked + .dk-remote-track {
+	border-color: var(--brand);
+	background: var(--brand);
+}
+.dk-remote-switch input:checked + .dk-remote-track::after {
+	background: var(--brand-fg);
+	transform: translate(12px, -50%);
+}
+.dk-remote-switch input:focus-visible + .dk-remote-track {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.dk-remote-switch input:disabled + .dk-remote-track {
+	opacity: 0.6;
+}
+.dk-remote[data-phase="starting"] .dk-remote-track {
+	animation: dk-remote-pulse 1.2s ease-in-out infinite;
+}
+.dk-remote[data-phase="on"] .dk-remote-switch,
+.dk-remote[data-phase="public"] .dk-remote-switch {
+	color: var(--fg);
+}
+.dk-remote[data-problem] .dk-remote-switch {
+	color: var(--warn);
+}
+.dk-remote-copy:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.dk-remote-spinner {
+	width: 13px;
+	height: 13px;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: dk-remote-spin 0.8s linear infinite;
+}
+@keyframes dk-remote-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+.dk-remote-status {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@keyframes dk-remote-pulse {
+	50% {
+		opacity: 0.55;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.dk-remote[data-phase="starting"] .dk-remote-track {
+		animation: none;
+	}
 }
 .dk-sep {
 	width: 1px;
@@ -799,7 +913,8 @@ html[data-web] .dk-chrome { padding-right: var(--sp-4); }
 		max-width: 85%;
 		box-shadow: var(--el-3);
 	}
-	.dk-ctx span {
+	.dk-ctx span,
+	.dk-remote-name {
 		display: none;
 	}
 }

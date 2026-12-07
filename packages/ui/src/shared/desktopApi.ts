@@ -465,6 +465,26 @@ export interface DesktopUpdateApi {
   check(): Promise<DesktopUpdateInfo | undefined>;
 }
 
+/** Web access (the local web server plus its Cloudflare tunnel) as the single switch in the title bar. */
+export interface DesktopRemoteState {
+  /** The switch position: web access is asked to be on. */
+  on: boolean;
+  /**
+   * off: nothing is served. starting: the server or its tunnel is not up yet. public: reachable through the tunnel.
+   * local: served on this computer only (the tunnel failed or was turned off in Settings). error: the server did not start.
+   */
+  phase: "off" | "starting" | "public" | "local" | "error";
+  /** Why it is not fully on (a missing cloudflared, a port in use). */
+  error?: string;
+}
+export interface DesktopRemoteApi {
+  state(): Promise<DesktopRemoteState>;
+  /** Turns the web server and its tunnel on or off together. */
+  set(on: boolean): Promise<DesktopRemoteState>;
+  /** Copies the sign-in link to the clipboard (the tunnel address when it is up, else the local one). The access token never reaches the page. */
+  copyLink(): Promise<{ kind: "public" | "local" }>;
+}
+
 export interface DesktopApi extends DesktopWorkspaceEvents {
   state(): Promise<DesktopState>;
   /** Opens the folder picker; with `path`, switches to a folder from folders.recent(). The app rebinds to it live (no restart) and resolves with the new state. */
@@ -486,6 +506,8 @@ export interface DesktopApi extends DesktopWorkspaceEvents {
   prefs?: DesktopPrefsApi;
   /** Update check (desktop only). Optional so older fixtures keep compiling. */
   update?: DesktopUpdateApi;
+  /** Web access switch (desktop window only; a browser view never gets it). Optional so older fixtures keep compiling. */
+  remote?: DesktopRemoteApi;
   /** Which view (desktop window or browser) is in use. Optional so older fixtures keep compiling. */
   view?: DesktopViewApi;
   /** True when this page is the browser (web) view of the desktop app rather than its own window. */

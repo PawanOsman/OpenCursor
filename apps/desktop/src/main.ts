@@ -50,6 +50,7 @@ import type { WorkspaceController } from "@opencursor/core/shared/sessionFolders
 import { WORKSPACE_CHANGED_CHANNEL } from "@opencursor/ui/shared/desktopFolders";
 import { createWorkspaceSwitcher } from "./workspaceSwitch";
 import { registerNavButtons } from "./navButtons";
+import { registerContextMenu } from "./contextMenu";
 import { cancelSearches } from "./fsApi";
 import { isPlainLocalPath } from "./guard";
 import { registerDesktopIpc } from "./desktopIpc";
@@ -249,6 +250,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
   });
   browser.setMenuBarVisibility(false);
+  registerContextMenu(browser.webContents);
   browser.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   browser.webContents.on("will-navigate", event => event.preventDefault());
   // Iframes are not covered by will-navigate: the only frame is the settings dialog, pinned to its own page (main-frame loads stay with will-navigate).
@@ -479,6 +481,7 @@ async function main() {
   ipcHost = {
     window: () => mainWindow, workspace: () => workspace, isElevated: () => elevated,
     validSender: event => { validSender(event); },
+    fromRemote: event => remoteViewOf(event) !== undefined,
     send: (channel, payload) => { if (!mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload); },
   };
   // Sorting, grouping, pane layout and the like are kept here, not in a page's localStorage, so the window and the browser view agree.

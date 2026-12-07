@@ -16,10 +16,10 @@ import { folderName } from "./shellUtils";
 
 /** Running subagents and commands of the conversation, plus detached commands that outlive the run that started them. */
 function BackgroundCard({ session, controller }: { session: DesktopSessionData; controller: DockController }) {
-  const { turns, running: live, background = [], actions } = session;
-  const tasks = React.useMemo(() => deriveTasks(turns, live).filter(task => task.status === "running" && task.depth === 0), [turns, live]);
+  const { turns, running: live, liveJobs, background = [], actions } = session;
+  const tasks = React.useMemo(() => deriveTasks(turns, live, liveJobs).filter(task => task.status === "running" && task.depth === 0), [turns, live, liveJobs]);
   // De-duplicate by job id: two different jobs may run the same command line.
-  const interrupted = React.useMemo(() => deriveTasks(turns, live).filter(task => task.status === "interrupted" && task.depth === 0), [turns, live]);
+  const interrupted = React.useMemo(() => deriveTasks(turns, live, liveJobs).filter(task => task.status === "interrupted" && task.depth === 0), [turns, live, liveJobs]);
   const known = new Set(tasks.map(task => task.jobId).filter((id): id is string => !!id));
   const detached = background.filter(job => !known.has(job.id));
   const count = tasks.length + detached.length;

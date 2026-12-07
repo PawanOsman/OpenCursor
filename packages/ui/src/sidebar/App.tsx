@@ -1079,6 +1079,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   const [goals, setGoals] = React.useState<Record<string, ConversationGoal>>({});
   const [parkedIds, setParkedIds] = React.useState<string[]>([]);
   const [backgroundJobs, setBackgroundJobs] = React.useState<Record<string, BackgroundJob[]>>({});
+  // Ids of commands whose process is alive, per conversation; null until the host reports them (an older host never does).
+  const [liveShells, setLiveShells] = React.useState<Record<string, string[]> | null>(null);
   const [workflowDialog, setWorkflowDialog] = React.useState<"goal" | "review" | "steer" | null>(null);
   const [historyResults, setHistoryResults] = React.useState<{ requestId: number; list: ConversationSummary[]; partial?: boolean; truncated?: { searched: number; total: number } }>();
   // Desktop: every folder that owns sessions, the one the app is bound to, and the state of a live folder switch.
@@ -1637,6 +1639,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
           queueRef.current = next;
           setGoals(msg.goals);
           setBackgroundJobs(msg.background ?? {});
+          setLiveShells(msg.liveShells ?? null);
           setParkedIds(msg.parked ?? []);
           force();
           break;
@@ -1945,10 +1948,12 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
 
   const background = backgroundJobs[activeId ?? ""] ?? [];
   // Subagents, checks and commands still going, beyond the background commands that already have their own rows.
+  // A returned call only holds a snapshot of its process, so the host's list of living processes decides whether it is still going.
+  const liveJobs = React.useMemo(() => liveShells ? new Set(liveShells[activeId ?? ""] ?? []) : undefined, [liveShells, activeId]);
   const runningTasks = React.useMemo(() => {
     const listed = new Set(background.map((job) => job.id));
-    return deriveTasks(turns, isRunning).filter((task) => task.status === "running" && task.depth === 0 && !(task.jobId && listed.has(task.jobId)));
-  }, [turns, isRunning, background]);
+    return deriveTasks(turns, isRunning, liveJobs).filter((task) => task.status === "running" && task.depth === 0 && !(task.jobId && listed.has(task.jobId)));
+  }, [turns, isRunning, background, liveJobs]);
   // Queue item actions.
   const queued = (queueRef.current.get(activeId ?? "") ?? []).filter((item) => item.status !== "running");
   const isQueuedSteering = (item: typeof queued[number]) => !!item.steering || !!pendingSteeringRef.current.get(activeId ?? "")?.has(item.id);
@@ -2279,8 +2284,9 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     usedTokens: active.usedTokens ?? 0,
     contextTotal,
     background,
+    liveJobs,
     actions: desktopActions,
-  }), [background, activeId, workspaceRoot, desktopWorkspace, activeFolder?.id, activeFolder?.path, isRunning, turns, pendingChanges, active.usedTokens, contextTotal, desktopActions]);
+  }), [background, liveJobs, activeId, workspaceRoot, desktopWorkspace, activeFolder?.id, activeFolder?.path, isRunning, turns, pendingChanges, active.usedTokens, contextTotal, desktopActions]);
 
   // Active-conversation actions for the desktop application menu and the title "More" menu.
   const sessionMenu = desktopLayout ? {

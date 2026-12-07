@@ -16,6 +16,7 @@ import { DkMenu, type DkMenuItem } from "../Menu";
 import type { DesktopLayoutProps, DockController } from "../types";
 import { ContextMeter } from "./ContextMeter";
 import { PaneToggles } from "./PaneToggles";
+import { RemoteSwitch } from "./RemoteSwitch";
 import { RenameInput } from "./RenameInput";
 import { SessionMoreMenu } from "./SessionMoreMenu";
 import { ADMIN_TIP, copyText, folderName } from "./shellUtils";
@@ -97,6 +98,7 @@ View only: this session's folder is not open` : path ?? (hostHomeId ? `No folder
       <RemoteStatusChip workspace={viewedFolder ? viewedFolder.path : root} onOpenTerminal={() => controller.open("terminal", { kind: "terminal" })} />
       {environment.branch && !(root && isRemoteRef(root)) && <span className="dk-branch" title={`Branch ${environment.branch}`}><Icon name="gitBranch" size={12} /><span>{environment.branch}</span></span>}
       <span className="dk-spacer" />
+      <RemoteSwitch />
       {environment.elevated && <span className="dk-chip elevated" title={ADMIN_TIP}>Admin</span>}
       <ContextMeter usedTokens={usedTokens} contextTotal={contextTotal} />
       <button className="dk-icon-btn" data-dk="details-toggle" aria-pressed={detailsOpen} aria-label="Session details" title="Session details" onClick={onToggleDetails}><Icon name="todo" size={15} /></button>

@@ -147,6 +147,8 @@ export interface DesktopSessionData {
   contextTotal: number;
   /** Detached background commands of the conversation that are still running. */
   background?: BackgroundJob[];
+  /** Ids of every command of the conversation whose process is still alive; absent until the host has reported. */
+  liveJobs?: ReadonlySet<string>;
   actions: DesktopSessionActions;
 }
 

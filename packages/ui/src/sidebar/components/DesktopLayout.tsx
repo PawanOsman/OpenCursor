@@ -72,7 +72,7 @@ export function DesktopLayout(props: DesktopLayoutProps) {
 
   const knownIds = React.useMemo(() => conversations.map(c => c.id), [conversations]);
   const nav = useNavHistory(activeId, knownIds, key => { if (key) onSelect(key); else onNew(); });
-  const runningCount = React.useMemo(() => countRunning(session.turns, session.running), [session.turns, session.running]);
+  const runningCount = React.useMemo(() => countRunning(session.turns, session.running, session.liveJobs), [session.turns, session.running, session.liveJobs]);
 
   useShellShortcuts({
     toggleSidebar, newChat: onNew, search: onSearch, settings: onSettings, openFolder: () => onChooseFolder(),

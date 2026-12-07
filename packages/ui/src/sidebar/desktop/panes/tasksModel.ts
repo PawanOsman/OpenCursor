@@ -42,11 +42,16 @@ const DETAIL_LIMIT = 4000;
 
 const text = (value: unknown): string => typeof value === "string" ? value.trim() : "";
 
+/** Ids of the commands whose process the host reports as still alive; `undefined` while the host has not said. */
+export type LiveJobs = ReadonlySet<string> | undefined;
+
 /**
  * `live`: the conversation is still running. The process state of a returned call is a snapshot taken when
  * it returned and is never refreshed, so it only counts while the run is active; afterwards the call is done.
+ * Within a run, `liveJobs` (the host's list of living processes) tells a call whose process has since exited
+ * from one that is still going; without it the snapshot is all there is.
  */
-function taskStatus(block: ToolBlock, live: boolean): TaskStatus {
+function taskStatus(block: ToolBlock, live: boolean, liveJobs: LiveJobs): TaskStatus {
   if (block.name === "Task" && block.subStatus) {
     if (block.subStatus === "running") return "running";
     if (block.subStatus === "error") return "error";
@@ -59,7 +64,10 @@ function taskStatus(block: ToolBlock, live: boolean): TaskStatus {
   if (outcome?.status === "aborted") return "cancelled";
   if (outcome?.status === "failed" || outcome?.status === "timed_out" || block.status === "error") return "error";
   // The call returned, but the process it launched may still be going.
-  if (live && (outcome?.processStatus === "running" || outcome?.status === "running")) return "running";
+  if (live && (outcome?.processStatus === "running" || outcome?.status === "running")) {
+    // Its process may have exited since the snapshot; the call itself never hears about that.
+    return liveJobs && outcome.jobId && !liveJobs.has(outcome.jobId) ? "completed" : "running";
+  }
   return "completed";
 }
 
@@ -71,7 +79,7 @@ function describe(block: ToolBlock, kind: TaskKind): { title: string; detail?: s
   return { title, detail: raw ? raw.slice(0, DETAIL_LIMIT) : undefined };
 }
 
-export function deriveTasks(turns: readonly Turn[], live: boolean): TaskItem[] {
+export function deriveTasks(turns: readonly Turn[], live: boolean, liveJobs?: LiveJobs): TaskItem[] {
   const items: TaskItem[] = [];
   const visit = (blocks: readonly AssistantBlock[], depth: number, parentTitle?: string) => {
     for (const block of blocks) {
@@ -79,7 +87,7 @@ export function deriveTasks(turns: readonly Turn[], live: boolean): TaskItem[] {
       const kind = KINDS[block.name];
       if (!kind) continue;
       const { title, detail } = describe(block, kind);
-      const status = taskStatus(block, live);
+      const status = taskStatus(block, live, liveJobs);
       items.push({
         callId: block.callId, kind, name: block.name, title, detail, status, startedAt: block.startedAt, depth, parentTitle,
         canStop: depth === 0 && block.status === "running" || depth === 0 && block.subStatus === "running",
@@ -107,8 +115,8 @@ export function groupTasks(items: readonly TaskItem[], cleared: ReadonlySet<stri
 }
 
 /** Number of running tasks, as shown by the Tasks pane (also the toggle badge). */
-export function countRunning(turns: readonly Turn[], live: boolean): number {
-  return deriveTasks(turns, live).filter(item => item.status === "running").length;
+export function countRunning(turns: readonly Turn[], live: boolean, liveJobs?: LiveJobs): number {
+  return deriveTasks(turns, live, liveJobs).filter(item => item.status === "running").length;
 }
 
 /** "42s", "3m 05s", "1h 02m". */

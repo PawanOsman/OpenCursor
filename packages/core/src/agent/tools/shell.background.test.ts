@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as path from "path";
 import type { ToolContext } from "./types";
 import {
-  bgShells, detachedShells, disposeShellSession, finishShellTranscript, onDetachedShellChange, pruneShellJobs,
+  bgShells, detachedShells, disposeShellSession, finishShellTranscript, liveShellIds, onDetachedShellChange, onShellActivity, pruneShellJobs,
   SHELL_OUTPUT_LIMITS, stopDetachedShells, type BgShell,
 } from "./shared";
 import { awaitShellTool, killShellTool, runTerminalTool } from "./shell";
@@ -43,6 +43,29 @@ afterEach(async () => {
     if (sh.sessionKey) await disposeShellSession(sh.sessionKey);
   }
   await pruneShellJobs(Date.now() + SHELL_OUTPUT_LIMITS.retentionMs + 1);
+});
+
+describe("live shell list", () => {
+  it("lists a foreground command that returned early until its process exits, and says when that changes", async () => {
+    let changes = 0;
+    const stop = onShellActivity(() => { changes++; });
+    const result = await runTerminalTool.execute({
+      command: node("setTimeout(function(){},900)"), block_until_ms: 100,
+    }, new AbortController().signal, "call-live", context("run-live"));
+    expect(result.outcome).toMatchObject({ processStatus: "running" });
+    const id = shellId(result.output);
+    // Not detached, so the background list never shows it, yet the host must know its process is alive.
+    expect(detachedShells(OWNER)).toEqual([]);
+    expect(liveShellIds(OWNER)).toEqual([id]);
+    expect(liveShellIds("someone-else")).toEqual([]);
+    const started = changes;
+    expect(started).toBeGreaterThan(0);
+
+    await vi.waitFor(() => expect(bgShells.get(id)!.done).toBe(true), { timeout: 5000 });
+    stop();
+    expect(liveShellIds(OWNER)).toEqual([]);
+    expect(changes).toBeGreaterThan(started);
+  });
 });
 
 describe("background shell commands", () => {
