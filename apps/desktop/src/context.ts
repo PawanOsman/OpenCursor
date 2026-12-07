@@ -14,6 +14,7 @@ import { Disposable, EventEmitter, Uri } from "./host";
 import { savedWorkspacePath } from "./noFolder";
 import { DiskMemento } from "./diskMemento";
 import { DesktopFolderBackend } from "./folderBackend";
+import type { SecretCipher } from "./secretCipher";
 
 export { DiskMemento };
 
@@ -21,13 +22,14 @@ class DesktopSecrets {
   private readonly changed = new EventEmitter<{ key: string }>();
   readonly onDidChange = this.changed.event;
   private readonly undecryptable = new Set<string>();
-  constructor(private readonly storage: DiskMemento) {}
+  /** `cipher`: server mode (no desktop session, so no OS credential store) keeps credentials encrypted with a key file instead. */
+  constructor(private readonly storage: DiskMemento, private readonly cipher?: SecretCipher) {}
   async get(key: string): Promise<string | undefined> {
     const encrypted = this.storage.get<unknown>(key);
     if (encrypted === undefined) return undefined;
     if (typeof encrypted !== "string") throw new Error("Invalid encrypted credential record");
-    if (!safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
-    try { return safeStorage.decryptString(Buffer.from(encrypted, "base64")); }
+    if (!this.cipher && !safeStorage.isEncryptionAvailable()) throw new Error("OS credential encryption is unavailable");
+    try { return this.cipher ? this.cipher.decrypt(encrypted) : safeStorage.decryptString(Buffer.from(encrypted, "base64")); }
     catch (error) {
       // Typical after moving a portable data folder to another PC or user: the OS key no longer matches.
       if (!this.undecryptable.has(key)) { this.undecryptable.add(key); console.warn(`Stored credential "${key}" cannot be decrypted on this device; treating it as not set. ${(error as Error).message}`); }
@@ -35,8 +37,11 @@ class DesktopSecrets {
     }
   }
   async store(key: string, value: string): Promise<void> {
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")) throw new Error("Secure OS credential storage is unavailable");
-    await this.storage.update(key, safeStorage.encryptString(value).toString("base64"));
+    if (this.cipher) await this.storage.update(key, this.cipher.encrypt(value));
+    else {
+      if (!safeStorage.isEncryptionAvailable() || (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")) throw new Error("Secure OS credential storage is unavailable");
+      await this.storage.update(key, safeStorage.encryptString(value).toString("base64"));
+    }
     this.changed.fire({ key });
   }
   async delete(key: string): Promise<void> { await this.storage.update(key, undefined); this.changed.fire({ key }); }
@@ -45,7 +50,7 @@ class DesktopSecrets {
  * `workspaceRoot`: the folder bound at boot; `null` = none, undefined = whatever workspace.json says.
  * `workspaceState`/`storageUri` follow the active folder (see `useFolder`) so one context serves every live folder switch.
  */
-export async function createDesktopContext(storageDir: string, extensionPath: string, workspaceRoot?: string | null) {
+export async function createDesktopContext(storageDir: string, extensionPath: string, workspaceRoot?: string | null, secretCipher?: SecretCipher) {
   await fs.mkdir(storageDir, { recursive: true, mode: 0o700 });
   if (workspaceRoot === undefined) {
     try {
@@ -71,7 +76,7 @@ export async function createDesktopContext(storageDir: string, extensionPath: st
   await Promise.all([globalState.initialize(), secrets.initialize()]);
   return {
     subscriptions: [] as Disposable[], globalState, workspaceState,
-    secrets: new DesktopSecrets(secrets), extensionPath, extensionUri: Uri.file(extensionPath),
+    secrets: new DesktopSecrets(secrets, secretCipher), extensionPath, extensionUri: Uri.file(extensionPath),
     globalStoragePath: storageDir, globalStorageUri: Uri.file(storageDir),
     get storagePath() { return active.storageDir; },
     get storageUri() { return Uri.file(active.storageDir); },

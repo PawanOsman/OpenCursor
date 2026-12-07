@@ -7,8 +7,8 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
-// HTTP + WebSocket server for the web view. It listens on 127.0.0.1 only: remote access goes through a tunnel (cloudflared)
-// that connects to it locally. The built renderer is served as is, with a bridge script in place of the Electron preload;
+// HTTP + WebSocket server for the web view. In the desktop app it listens on 127.0.0.1 only: remote access goes through a tunnel
+// (cloudflared) that connects to it locally. Server mode (see serverConfig.ts) may listen on every interface instead. The built renderer is served as is, with a bridge script in place of the Electron preload;
 // the bridge talks to the main process over one WebSocket per tab, signed in with the session cookie.
 import * as http from "node:http";
 import * as fs from "node:fs/promises";
@@ -22,6 +22,8 @@ import type { ViewId, ViewRouter } from "./viewRouter";
 export interface WebServerOptions {
   distDir: string;
   port: number;
+  /** Address to listen on. Default 127.0.0.1 (this computer only); server mode passes 0.0.0.0. */
+  host?: string;
   token(): string;
   sessions: SessionStore;
   router: ViewRouter;
@@ -256,12 +258,14 @@ export async function startWebServer(options: WebServerOptions): Promise<Running
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port, "127.0.0.1", () => { server.off("error", reject); resolve(); });
+    server.listen(options.port, options.host ?? "127.0.0.1", () => { server.off("error", reject); resolve(); });
   });
   const port = (server.address() as AddressInfo).port;
+  const host = options.host ?? "127.0.0.1";
   return {
     port,
-    url: `http://127.0.0.1:${port}`,
+    // A wildcard address is not one a browser can open; the local name works on the machine itself.
+    url: `http://${host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") ? `[${host}]` : host}:${port}`,
     connections: () => sockets.size,
     disconnectAll() { for (const ws of sockets.keys()) ws.close(4401, "Signed out"); },
     close: () => new Promise<void>(resolve => {

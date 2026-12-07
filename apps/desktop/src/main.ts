@@ -87,16 +87,34 @@ import { RemoteAccess } from "./web/remoteAccess";
 import { browseFolders } from "./web/folderBrowser";
 import { setRemoteAccessHost } from "@opencursor/core/shared/remoteAccessHost";
 import { configureNativeDialogs, nativeDialogAllowed } from "./web/nativeDialogs";
+import { loadServerConfig, serverRequested, type ServerConfig } from "./serverConfig";
+import { startServerMode } from "./serverMode";
+import { fileCipher } from "./secretCipher";
 
 const exec = promisify(execFile);
 // Smoke-test paths exist for unpackaged runs only; a packaged app ignores --smoke-test (see smokeMode.ts).
 setPackaged(app.isPackaged);
 const smoke = smokeEnabled();
+/**
+ * Server mode (`opencursor --server`): no visible window; the web server (and tunnel) start by themselves from the command line,
+ * environment or ~/.opencursor/server.json, and the app is used from a browser. See serverConfig.ts.
+ */
+const serverMode = !smoke && serverRequested(process.argv, process.env);
+let serverConfig: ServerConfig | undefined;
+if (serverMode) {
+  try {
+    serverConfig = loadServerConfig({ argv: process.argv, env: process.env });
+    // The data folder is chosen before Electron starts using it (see applyDataRoot below).
+    if (serverConfig.dataDir && !process.env.OPENCURSOR_DATA_DIR) process.env.OPENCURSOR_DATA_DIR = serverConfig.dataDir;
+  } catch (error) { console.error((error as Error).message); app.exit(1); process.exit(1); }
+}
+/** Errors go to the log in server mode (an OS dialog has no screen to appear on). */
+const showFatal = (title: string, message: string) => { if (serverMode) console.error(`${title}: ${message}`); else dialog.showErrorBox(title, message); };
 // A packaged app never runs with a debugger or inspector attached from the command line.
 const debugSwitch = app.isPackaged ? forbiddenDebugSwitch(process.argv) : undefined;
 if (debugSwitch) { console.error(`OpenCursor Desktop does not start with ${debugSwitch.split("=")[0]}.`); app.exit(1); process.exit(1); }
 let starting = true;
-installProcessGuards(process, { log: message => { console.error(message); try { logError("desktop.process", message); } catch { /* log not ready */ } }, starting: () => starting, showError: (title, message) => dialog.showErrorBox(title, message), exit: code => app.exit(code) });
+installProcessGuards(process, { log: message => { console.error(message); try { logError("desktop.process", message); } catch { /* log not ready */ } }, starting: () => starting, showError: showFatal, exit: code => app.exit(code) });
 // A smoke run must render even when another window covers it (or the screen is off): Chromium otherwise stops painting occluded windows and
 // freezes CSS animations, which made screenshots show half-faded dialogs.
 if (smoke) { app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); app.commandLine.appendSwitch("disable-renderer-backgrounding"); app.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); }
@@ -312,7 +330,8 @@ async function initializeServices() {
   setFallbackWorkspaceRoot(emptyFolder);
   const emptyFolderReady = fs.mkdir(emptyFolder, { recursive: true });
   emptyFolderReady.catch(() => undefined);
-  desktopContext = await createDesktopContext(storage, path.dirname(__dirname), workspace ?? null);
+  // Server mode has no desktop session, so no OS credential store: credentials are encrypted with a key file in the data folder.
+  desktopContext = await createDesktopContext(storage, path.dirname(__dirname), workspace ?? null, serverMode ? fileCipher(path.join(storage, "secret.key")) : undefined);
   await emptyFolderReady;
   context = desktopContext as unknown as Host.ExtensionContext;
   configureHost({ window: mainWindow, workspace, noFolderDir: emptyFolder, storageDir: storage, extensionPath: path.dirname(__dirname), createPanel: viewType => settingsBridge.createPanel(viewType), prompts: routePrompts(settingsBridge, mainPrompts), attention: () => { if (!smoke) attention.signal("finished"); } });
@@ -367,7 +386,14 @@ async function initializeServices() {
   if (!smoke) {
     remoteAccess = new RemoteAccess({ storageDir: storage, distDir: __dirname, secrets: desktopContext.secrets, router: viewRouter, callerIsRemote: () => settingsBridge.fromRemote(), log: message => console.log(message) });
     setRemoteAccessHost(remoteAccess);
-    void remoteAccess.initialize().catch(error => logError("desktop.remoteAccess", error));
+    const access = remoteAccess;
+    void access.initialize()
+      .then(async () => {
+        if (!serverConfig) return;
+        const started = await startServerMode(access, serverConfig, { log: message => console.log(message), error: message => console.error(message) });
+        if (!started) { quitting = true; app.exit(1); }
+      })
+      .catch(error => { logError("desktop.remoteAccess", error); if (serverMode) { console.error(describeError(error)); quitting = true; app.exit(1); } });
   }
 }
 let shutdownPromise: Promise<void> | undefined;
@@ -394,7 +420,7 @@ async function main() {
   await app.whenReady();
   // A passphrase-protected portable folder on a new PC: ask before anything reads a key. Unlocking restarts the app.
   let disposeUnlock: (() => void) | undefined;
-  if (portable?.locked && portable.keys && !smoke) {
+  if (portable?.locked && portable.keys && !smoke && !serverMode) {
     const unlock = await showUnlockWindow(portable.keys, __dirname);
     if (unlock.result === "unlocked") { app.relaunch(relaunchOptions()); app.exit(0); return; }
     disposeUnlock = unlock.dispose;
@@ -411,6 +437,14 @@ async function main() {
     const savedPath = savedWorkspacePath(saved);
     if (savedPath && (await fs.stat(savedPath)).isDirectory()) workspace = await fs.realpath(savedPath);
   } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("Previous working folder unavailable", error); }
+  // Server mode: the configured folder wins over the one the last run had open.
+  if (serverConfig?.workspace) {
+    try {
+      const real = await fs.realpath(serverConfig.workspace);
+      if (!(await fs.stat(real)).isDirectory()) throw new Error("not a folder");
+      workspace = real;
+    } catch { console.error(`The configured workspace folder is not available: ${serverConfig.workspace}`); }
+  }
   elevated = await elevationProbe.catch((error) => { console.warn("Elevation check failed; assuming a standard token", error); return false; });
   // Elevated: resolve bare program names once, against PATH only (never the working folder).
   initTrustedExecutables(elevated, ["git", "powershell.exe", "cmd.exe", "wsl.exe"]);
@@ -594,7 +628,8 @@ async function main() {
     console.log("DESKTOP_CLEANUP_OK");
     quitting = true; app.quit(); return;
   }
-  mainWindow.show();
+  // Server mode keeps the window hidden: it only stands in for the desktop view while no browser is signed in.
+  if (!serverMode) mainWindow.show();
   starting = false;
   mainWindow.on("close", event => {
     if (!quitting) { event.preventDefault(); app.quit(); }
@@ -628,7 +663,7 @@ try {
   if (!smoke && dataRoot) console.log(`OpenCursor Desktop data (${dataRoot.mode}, ${dataRoot.source}): ${dataRoot.root}`);
 }
 catch (error) {
-  dialog.showErrorBox("OpenCursor Desktop", (error as Error).message);
+  showFatal("OpenCursor Desktop", (error as Error).message);
   app.exit(1);
 }
 // Hardware acceleration is on by default; Settings > Hardware acceleration turns it off (read here because Electron only
@@ -652,7 +687,8 @@ else {
       if (closeRequested) return;
       closeRequested = true;
       void (async () => {
-        if (sidebar.hasActiveRuns()) {
+        // Stopping the service (systemd, Ctrl+C) is not asked about: nobody is at a screen to answer.
+        if (sidebar.hasActiveRuns() && !serverMode) {
           // An in-window confirmation; no OS message box. Without a responsive window the policy keeps the app open once (see quitPolicy.ts).
           // The question jumps the queue (a viewer or notice already open must not hide it); a crash or hang while it is up withdraws it.
           const decision = await confirmQuit({
@@ -680,5 +716,7 @@ else {
       })().catch(error => { console.error(error); app.exit(1); });
     }
   });
-  void main().catch(error => { console.error(error); if (!smoke) dialog.showErrorBox("OpenCursor Desktop", String(error)); app.exit(1); });
+  // A service is stopped with SIGTERM (systemd, docker stop) or Ctrl+C: shut down cleanly instead of dying mid-write.
+  if (serverMode) for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { console.log(`OpenCursor server stopping (${signal})`); app.quit(); });
+  void main().catch(error => { console.error(error); if (!smoke) showFatal("OpenCursor Desktop", String(error)); app.exit(1); });
 }

@@ -80,6 +80,8 @@ export class RemoteAccess implements RemoteAccessHost {
   private readonly tunnel: QuickTunnel;
   private cloudflared: { path?: string; version?: string } = {};
   private missedAt = 0;
+  /** Listen address; unset = this computer only (the desktop app). Server mode sets it. */
+  private host: string | undefined;
   private readonly file: string;
   private readonly sessionsFile: string;
   /** Serializes start/stop so quick toggles never leave two servers or a stray tunnel. */
@@ -101,6 +103,23 @@ export class RemoteAccess implements RemoteAccessHost {
     const stored = await readJson(this.sessionsFile);
     this.sessions = new SessionStore(Array.isArray(stored) ? stored as StoredSession[] : [], list => { void writeJson(this.sessionsFile, list).catch(() => undefined); });
   }
+
+  /**
+   * Server mode: no desktop window to switch anything on, so the settings come from the operator (see serverConfig.ts). The web server
+   * starts at once on `host` and the tunnel with it when asked. Not saved: the next start reads the same configuration again.
+   */
+  async serve(options: { host: string; port: number; tunnel: boolean; cloudflaredPath?: string; token?: string }): Promise<RemoteAccessStatus> {
+    this.host = options.host;
+    if (options.token) this.token = options.token;
+    this.config = normalizeConfig({ enabled: true, port: options.port, tunnel: options.tunnel, cloudflaredPath: options.cloudflaredPath });
+    this.cloudflared = {};
+    this.missedAt = 0;
+    await this.serialize(() => this.apply());
+    return this.status();
+  }
+
+  /** The access token: the fixed one from the configuration, or the stored (generated) one. */
+  async currentToken(): Promise<string> { return this.accessToken(); }
 
   async dispose(): Promise<void> {
     await this.serialize(async () => {
@@ -190,7 +209,7 @@ export class RemoteAccess implements RemoteAccessHost {
       try {
         const token = await this.accessToken();
         this.server = await startWebServer({
-          distDir: this.options.distDir, port: this.config.port, token: () => this.token ?? token,
+          distDir: this.options.distDir, port: this.config.port, ...(this.host ? { host: this.host } : {}), token: () => this.token ?? token,
           sessions: this.sessions, router: this.options.router, throttle: this.throttle, trustProxy: () => this.tunnel.current().state === "running", log: message => this.log(message),
         });
         this.log(`OpenCursor web access on ${this.server.url}`);
