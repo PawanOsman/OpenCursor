@@ -3163,7 +3163,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (queueRunStopped()) return "cancelled";
     const apiKey = prov.apiKey;
 
-    if (!apiKey && !prov.apiKeyPool && prov.anthropic) {
+    // Only Anthropic's own API requires a key; a custom Claude-compatible endpoint may accept requests without one.
+    if (!apiKey && !prov.apiKeyPool && prov.anthropic && /anthropic\.com/i.test(prov.baseUrl)) {
       vscode.window.showErrorMessage("OpenCursor: Missing API key. Please open settings to add one.");
       this._view?.webview.postMessage({
         type: "error",

@@ -107,11 +107,12 @@ export async function listModels(apiBaseUrl: string, apiKey: string, anthropic?:
     return result.models.map(id => ({ id }));
   }
   const useAnthropic = anthropic ?? isAnthropic(apiBaseUrl);
-  if (useAnthropic && !apiKey) {
+  // Only Anthropic's own API needs a key; a custom Claude-compatible endpoint may be open.
+  if (useAnthropic && !apiKey && isAnthropic(apiBaseUrl)) {
     throw new Error("API Key not set");
   }
   const headers: Record<string, string> = useAnthropic
-    ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+    ? { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01" }
     : apiKey
     ? { authorization: `Bearer ${apiKey}` }
     : {};
@@ -422,7 +423,7 @@ export async function generateTitle(apiBaseUrl: string, apiKey: string, model: s
     const r = await fetchNonStreaming(`${normalizeBaseUrl(apiBaseUrl)}/messages`, {
       method: "POST",
       signal,
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      headers: { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({
         model,
         system: sys,
@@ -448,7 +449,7 @@ export async function generateTitle(apiBaseUrl: string, apiKey: string, model: s
     const r = await fetchNonStreaming(`${normalizeBaseUrl(apiBaseUrl)}/chat/completions`, {
       method: "POST",
       signal,
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      headers: { ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}), "content-type": "application/json" },
       body: JSON.stringify({ ...body, stream: false }),
     });
     const d = await auxiliaryResponse(r, model, false, "title", options, apiKey);
@@ -555,7 +556,7 @@ export async function pickModel(apiBaseUrl: string, apiKey: string, judge: strin
     const r = await fetchNonStreaming(`${normalizeBaseUrl(apiBaseUrl)}/messages`, {
       method: "POST",
       signal,
-      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      headers: { ...(apiKey ? { "x-api-key": apiKey } : {}), "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: judge, system: sys, messages: [{ role: "user", content: prompt }], max_tokens: 24 }),
     });
     const d = await auxiliaryResponse(r, judge, true, "judge", options, apiKey);
@@ -842,7 +843,7 @@ async function* streamAnthropic(opts: {
   const r = await fetchWithConnectionTimeout(`${normalizeBaseUrl(opts.apiBaseUrl)}/messages`, {
     method: "POST",
     headers: {
-      "x-api-key": opts.apiKey,
+      ...(opts.apiKey ? { "x-api-key": opts.apiKey } : {}),
       "anthropic-version": "2023-06-01",
       "content-type": "application/json",
       ...(betas.length ? { "anthropic-beta": betas.join(",") } : {}),

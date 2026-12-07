@@ -110,7 +110,7 @@ export function createOpenAIResponsesRequest(opts: StreamChatOpts): { url: strin
     url: "https://api.openai.com/v1/responses",
     init: {
       method: "POST",
-      headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json", accept: stream ? "text/event-stream" : "application/json" },
+      headers: { ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}), "content-type": "application/json", accept: stream ? "text/event-stream" : "application/json" },
       body: JSON.stringify(body),
       signal: opts.signal,
     },
