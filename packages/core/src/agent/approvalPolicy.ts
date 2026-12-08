@@ -855,6 +855,11 @@ function isInsideAppData(p: string, root: string | undefined): boolean {
 	if (!p || currentRemote()) return false;
 	try {
 		const target = canonicalPath(nodePath.resolve(root ?? ".", normalizePathInput(p)));
+		// The "No folder" scratch directory (<data>/no-folder) is the agent's working folder in that mode, not app configuration.
+		if (root && nodePath.basename(root) === "no-folder") {
+			const rel = nodePath.relative(canonicalPath(root), target);
+			if (rel === "" || (rel !== ".." && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel))) return false;
+		}
 		return appDataRoots().some((dir) => {
 			const rel = nodePath.relative(canonicalPath(dir), target);
 			return rel === "" || (rel !== ".." && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel));

@@ -161,4 +161,14 @@ describe("protected edit paths", () => {
     expect(evaluateApproval(full, "Write", { path: join(base, "elsewhere", "x.txt") }, root)).toBe("allow");
     expect(evaluateApproval(full, "Read", { path: join(base, "home", "skills", "a", "SKILL.md") }, root)).toBe("allow");
   });
+  it("does not ask for edits in the No folder scratch directory that sits inside the data folder", () => {
+    const { base } = workspace();
+    process.env.OPENCURSOR_CONTENT_DIR = join(base, "data", "content");
+    const scratch = join(base, "data", "no-folder");
+    mkdirSync(scratch, { recursive: true });
+    const full = policyWith({ edits: rule("allow"), outside: rule("allow") });
+    expect(evaluateApproval(full, "Write", { path: join(scratch, "bench.py") }, scratch)).toBe("allow");
+    expect(evaluateApproval(full, "Write", { path: join(base, "data", "content", "skills", "a", "SKILL.md") }, scratch)).toBe("ask");
+    delete process.env.OPENCURSOR_CONTENT_DIR;
+  });
 });
