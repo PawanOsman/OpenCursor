@@ -64,16 +64,16 @@ describe("deriveTasks", () => {
 
 describe("calls whose process has exited during a live run", () => {
   const snapshot = (callId: string, name: string, jobId?: string) => tool({ callId, name, input: { command: "pip install torch" }, outcome: { status: "running", processStatus: "running", jobId } });
-  const turns = [assistant(snapshot("s1", "Shell", "sh1"), snapshot("a1", "AwaitShell", "sh1"), snapshot("s2", "Shell", "sh2"), snapshot("n", "Shell"))];
+  const turns = [assistant(snapshot("s1", "Shell", "sh1"), snapshot("s2", "Shell", "sh2"), snapshot("n", "Shell"))];
 
   it("counts only the calls whose job the host still reports alive", () => {
-    expect(deriveTasks(turns, true, new Set(["sh2"])).map(i => [i.callId, i.status])).toEqual([["s1", "completed"], ["a1", "completed"], ["s2", "running"], ["n", "running"]]);
+    expect(deriveTasks(turns, true, new Set(["sh2"])).map(i => [i.callId, i.status])).toEqual([["s1", "completed"], ["s2", "running"], ["n", "running"]]);
     expect(countRunning(turns, true, new Set())).toBe(1);
-    expect(countRunning(turns, true, new Set(["sh1", "sh2"]))).toBe(4);
+    expect(countRunning(turns, true, new Set(["sh1", "sh2"]))).toBe(3);
   });
 
   it("falls back to the snapshot until the host has reported anything", () => {
-    expect(countRunning(turns, true, undefined)).toBe(4);
+    expect(countRunning(turns, true, undefined)).toBe(3);
   });
 
   it("never lets the host list revive a call that returned finished, or override one still in flight", () => {

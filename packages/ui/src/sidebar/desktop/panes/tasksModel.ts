@@ -8,11 +8,11 @@
  */
 
 // Background tasks of a conversation, derived from its transcript: commands the
-// agent started (Shell, AwaitShell, RunChecks) and subagents (Task). Pure, so
+// agent started (Shell, RunChecks) and subagents (Task). AwaitShell is a foreground wait, not a task. Pure, so
 // it can be memoised on `turns` and tested without React.
 import type { AssistantBlock, ToolBlock, Turn } from "../../types";
 
-export type TaskKind = "shell" | "await" | "checks" | "subagent";
+export type TaskKind = "shell" | "checks" | "subagent";
 export type TaskStatus = "running" | "completed" | "error" | "cancelled" | "interrupted";
 
 export interface TaskItem {
@@ -37,7 +37,7 @@ export interface TaskItem {
   resumeId?: string;
 }
 
-const KINDS: Record<string, TaskKind> = { Shell: "shell", AwaitShell: "await", RunChecks: "checks", Task: "subagent" };
+const KINDS: Record<string, TaskKind> = { Shell: "shell", RunChecks: "checks", Task: "subagent" };
 const DETAIL_LIMIT = 4000;
 
 const text = (value: unknown): string => typeof value === "string" ? value.trim() : "";
@@ -128,5 +128,5 @@ export function formatElapsed(ms: number): string {
   return `${s}s`;
 }
 
-export const TASK_KIND_LABEL: Record<TaskKind, string> = { shell: "Command", await: "Waiting for command", checks: "Checks", subagent: "Subagent" };
+export const TASK_KIND_LABEL: Record<TaskKind, string> = { shell: "Command", checks: "Checks", subagent: "Subagent" };
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = { running: "Running", completed: "Completed", error: "Failed", cancelled: "Stopped", interrupted: "Interrupted (app restarted)" };
