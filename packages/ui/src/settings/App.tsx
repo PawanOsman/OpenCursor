@@ -129,6 +129,7 @@ const TOOL_TIMEOUT_DEFAULTS: { name: string; sec: number }[] = [
   { name: "TodoRead", sec: 15 },
   { name: "WritePlan", sec: 10 },
   { name: "SwitchMode", sec: 5 },
+  { name: "PresentFiles", sec: 10 },
   ...(isDesktop ? [{ name: "Computer", sec: 90 }] : []),
 ];
 

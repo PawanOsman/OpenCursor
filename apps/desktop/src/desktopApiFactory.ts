@@ -131,6 +131,7 @@ export function createDesktopApi({ call, post, subscribe }: DesktopTransport): D
     },
     system: {
       reveal: opts => call("desktop:system:reveal", opts),
+      fileAction: opts => call("desktop:system:fileAction", opts),
       openExternal: url => call("desktop:system:openExternal", url),
       copyText: text => call("desktop:system:copyText", text),
       edit: action => call("desktop:system:edit", action),

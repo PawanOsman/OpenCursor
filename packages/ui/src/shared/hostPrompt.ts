@@ -21,7 +21,13 @@ export type HostQuestion =
    * highlight. A text too long to send is cut around `line` by sanitizeQuestion: `firstLine` is then the 0-based number of the first
    * line kept and `totalLines` the length of the whole text. Answered with undefined when closed.
    */
-  | { kind: "view"; title: string; text: string; line?: number; endLine?: number; truncated?: boolean; firstLine?: number; totalLines?: number };
+  | { kind: "view"; title: string; text: string; line?: number; endLine?: number; truncated?: boolean; firstLine?: number; totalLines?: number;
+      /** Absolute path of the file shown, so the viewer can offer Open, Show in folder and Download for it. */
+      path?: string;
+      /** Image, video, audio or PDF content to display instead of text. */
+      media?: { mime: string; dataUrl: string };
+      /** A file that is not text and has no preview. `size` is its byte length. */
+      binary?: boolean; size?: number };
 
 /** The reply: typed text, chosen item indexes, the pressed button, or undefined when dismissed. */
 export type HostAnswer = string | number[] | undefined;
@@ -88,7 +94,13 @@ export function sanitizeQuestion(request: HostQuestion): HostQuestion {
     const endLine = line !== undefined && Number.isFinite(request.endLine) ? Math.max(line, Math.floor(request.endLine as number)) : undefined;
     // A long text is cut around the requested line (not at its start), so the line the caller asked for is the one shown.
     const kept = cut ? windowText(text, line ?? 0, HOST_PROMPT_LIMITS.viewChars) : undefined;
+    const media = request.media && typeof request.media.mime === "string" && typeof request.media.dataUrl === "string" && request.media.dataUrl.startsWith("data:" + request.media.mime + ";base64,")
+      ? { mime: request.media.mime.slice(0, 100), dataUrl: request.media.dataUrl } : undefined;
     return { kind: "view", title: clip(request.title) ?? "", text: kept ? kept.text : text, truncated: cut || !!request.truncated, line, endLine,
+      ...(typeof request.path === "string" && request.path ? { path: request.path.slice(0, 4096) } : {}),
+      ...(media ? { media } : {}),
+      ...(request.binary ? { binary: true } : {}),
+      ...(Number.isFinite(request.size) ? { size: Math.max(0, Math.floor(request.size as number)) } : {}),
       ...(kept ? { firstLine: kept.firstLine, totalLines: kept.totalLines } : {}) };
   }
   return { ...request, many: !!request.many, title: clip(request.title), placeholder: clip(request.placeholder),

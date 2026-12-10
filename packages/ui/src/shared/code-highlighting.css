@@ -13,12 +13,16 @@
 .code-token-number { color: #a16320; }
 .code-token-function { color: #3568ae; }
 .code-token-deleted { color: #b04444; }
+.code-token-variable { color: #1f7a80; }
+.code-token-option { color: #a16320; }
 body.vscode-dark .code-token-comment { color: #82967a; }
 body.vscode-dark .code-token-string, body.vscode-dark .code-token-inserted { color: #a4c77b; }
 body.vscode-dark .code-token-keyword, body.vscode-dark .code-token-tag { color: #c299e4; }
 body.vscode-dark .code-token-number { color: #d6a366; }
 body.vscode-dark .code-token-function { color: #87b7ec; }
 body.vscode-dark .code-token-deleted { color: #ed9393; }
+body.vscode-dark .code-token-variable { color: #7fcdd1; }
+body.vscode-dark .code-token-option { color: #d6a366; }
 
 @media (forced-colors: active) {
   [class*="code-token-"] { color: CanvasText; }

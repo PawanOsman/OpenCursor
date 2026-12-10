@@ -703,7 +703,7 @@ describe("runAgent context consumption", () => {
 		const first = await run([
 			toolTurn(call("Read", { path: "source.ts" }, "checkpoint-read")),
 			answer("I have inspected the source."),
-		], { contextTokens: 12_000, maxTokens: 1024, contextState });
+		], { contextTokens: 13_000, maxTokens: 1024, contextState });
 		expectFinished(first.events, "I have inspected the source.", 2);
 		expect(contextState.checkpoint).toBeDefined();
 		const previous = JSON.parse(JSON.stringify(fixture.requests[1].messages)) as WireMessage[];
@@ -737,7 +737,7 @@ describe("runAgent context consumption", () => {
 		const first = await run([
 			toolTurn(call("Read", { path: "source.ts" }, "saved-read")),
 			answer("I have inspected the source."),
-		], { contextTokens: 12_000, maxTokens: 1024 });
+		], { contextTokens: 13_000, maxTokens: 1024 });
 		const preview = fixture.requests[1].messages.find((message) => message.role === "tool" && message.tool_call_id === "saved-read");
 		const reference = (preview?.role === "tool" && typeof preview.content === "string" ? preview.content : "").match(/ReadContext \{"id":"([^"]+)"\}/);
 		expect(reference).not.toBeNull();

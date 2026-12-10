@@ -63,7 +63,13 @@ export function TitleRow({ title: shownTitle, sessionId, onRename, renameTick, s
   React.useEffect(() => {
     const onEvent = (e: Event) => { const hostId = (e as CustomEvent<{ hostId?: string }>).detail?.hostId; if (hostId) controller.open("terminal", { kind: "terminal", hostId }); };
     window.addEventListener("dk-host-terminal", onEvent);
-    return () => window.removeEventListener("dk-host-terminal", onEvent);
+    // A code block's Run button hands its command to a fresh terminal.
+    const onRun = (e: Event) => {
+      const detail = (e as CustomEvent<{ command?: string; cwd?: string; shell?: "bash" | "powershell" }>).detail;
+      if (detail?.command) controller.open("terminal", { kind: "terminal", command: detail.command, cwd: detail.cwd, shell: detail.shell });
+    };
+    window.addEventListener("dk-run-in-terminal", onRun);
+    return () => { window.removeEventListener("dk-host-terminal", onEvent); window.removeEventListener("dk-run-in-terminal", onRun); };
   }, [controller]);
   // A host with no folder chosen ("ssh://host/~") reads as "No folder" and offers the host's folder browser.
   const hostHomeId = !viewedFolder && root && isHostHomeRef(root) ? parseRemoteRef(root)?.hostId : undefined;

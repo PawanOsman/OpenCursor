@@ -9,13 +9,12 @@
 
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { DESKTOP_LIMITS, type FsEntry, type FsFindHit, type FsFindResult, type FsListResult, type FsReadResult, type FsStat } from "@opencursor/ui/shared/desktopApi";
+import { DESKTOP_LIMITS, previewMimeFor, type FsEntry, type FsFindHit, type FsFindResult, type FsListResult, type FsReadResult, type FsStat } from "@opencursor/ui/shared/desktopApi";
 import { fail, handle, isInside, opts, optStr, resolveInside, resolveRoot, str, type IpcHost } from "./ipcCommon";
 import { isRemoteRef } from "@opencursor/core/remote/ref";
 import { assertKnownRemoteRef } from "./ssh/remoteRoots";
 import { cancelRemoteSearches, findRemote, listRemote, readRemote, statRemote } from "./ssh/remoteFsApi";
 
-const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bmp": "image/bmp" };
 const SKIP_DIRS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", "target"]);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const yieldToLoop = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -71,9 +70,9 @@ export async function readFileInRoot(root: string, relPath: unknown): Promise<Fs
   if (!file.rel) fail("NOT_A_FILE", "Not a file");
   const info = await fs.stat(file.abs).catch(() => fail("UNREADABLE", "Cannot read the file"));
   if (!info.isFile()) fail("NOT_A_FILE", "Not a file");
-  const mime = IMAGE_MIME[path.extname(file.abs).toLowerCase()];
-  if (mime && info.size <= DESKTOP_LIMITS.fsImageBytes) {
-    const { buffer } = await readHead(file.abs, DESKTOP_LIMITS.fsImageBytes);
+  const mime = previewMimeFor(file.abs);
+  if (mime && info.size <= DESKTOP_LIMITS.fsPreviewBytes) {
+    const { buffer } = await readHead(file.abs, DESKTOP_LIMITS.fsPreviewBytes);
     return { path: file.rel, size: info.size, binary: true, text: "", truncated: false, preview: { mime, dataUrl: `data:${mime};base64,${buffer.toString("base64")}` } };
   }
   const { buffer, size } = await readHead(file.abs, DESKTOP_LIMITS.fsReadBytes);

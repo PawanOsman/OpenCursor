@@ -7,7 +7,9 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
-import { clipboard, shell } from "electron";
+import { app, clipboard, dialog, shell } from "electron";
+import * as fs from "node:fs/promises";
+import * as nodePath from "node:path";
 import { DESKTOP_LIMITS } from "@opencursor/ui/shared/desktopApi";
 import type { FolderStore } from "./folderStore";
 import { fail, handle, oneOf, opts, optStr, resolveInside, resolveRoot, str, type IpcHost } from "./ipcCommon";
@@ -28,6 +30,10 @@ export interface SystemHooks {
   checkForUpdate?(): Promise<unknown>;
 }
 
+const FILE_ACTIONS = ["open", "reveal", "save"] as const;
+const LAUNCHABLE = new Set([".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr", ".pif", ".lnk", ".url", ".reg", ".hta", ".cpl", ".jar", ".sh", ".bash", ".command", ".app", ".appimage", ".desktop", ".dmg", ".pkg", ".py", ".pyw", ".rb", ".pl", ".php", ".dll", ".sys", ".docm", ".xlsm", ".pptm", ".chm"]);
+/** Files the OS would run (or that carry macros) instead of just showing. */
+export function isLaunchable(file: string): boolean { return LAUNCHABLE.has(nodePath.extname(file).toLowerCase()) || nodePath.extname(file) === ""; }
 const EDIT_ACTIONS = ["undo", "redo", "cut", "copy", "paste", "selectAll"] as const;
 const ZOOM_ACTIONS = ["in", "out", "reset"] as const;
 const WINDOW_ACTIONS = ["minimize", "maximize", "close"] as const;
@@ -59,6 +65,26 @@ export function registerSystemApi(host: IpcHost, hooks: SystemHooks): void {
     const target = await resolveInside(root, optStr(o.path, "path") ?? "");
     if (!target.rel) { const error = await shell.openPath(target.abs); if (error) fail("INTERNAL", "Could not open the folder"); return; }
     shell.showItemInFolder(target.abs);
+  });
+  handle(host, "desktop:system:fileAction", async (_event, raw) => {
+    const o = opts(raw);
+    const file = str(o.path, "path", 4096);
+    const action = oneOf(o.action, "action", FILE_ACTIONS);
+    if (!nodePath.isAbsolute(file)) fail("BAD_PATH", "Expected a full file path");
+    const info = await fs.stat(file).catch(() => fail("NOT_FOUND", "This file no longer exists."));
+    if (!info.isFile()) fail("NOT_A_FILE", "Not a file");
+    if (action === "reveal") { shell.showItemInFolder(file); return {}; }
+    if (action === "open") {
+      // A file chosen by an agent must never be launched: programs and scripts are only shown in the file manager.
+      if (isLaunchable(file)) { shell.showItemInFolder(file); return { refused: "Programs and scripts are not opened from here. It was shown in the file manager instead." }; }
+      const error = await shell.openPath(file);
+      if (error) fail("INTERNAL", "Could not open the file");
+      return {};
+    }
+    const result = await dialog.showSaveDialog(host.window(), { defaultPath: nodePath.join(app.getPath("downloads"), nodePath.basename(file)) });
+    if (result.canceled || !result.filePath) return {};
+    await fs.copyFile(file, result.filePath);
+    return { saved: result.filePath };
   });
   handle(host, "desktop:system:openExternal", async (_event, url) => {
     const value = str(url, "url", DESKTOP_LIMITS.browserUrlChars);

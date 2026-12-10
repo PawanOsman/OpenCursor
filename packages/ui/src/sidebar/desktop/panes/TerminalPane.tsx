@@ -24,7 +24,7 @@ import { TabStrip, type StripTab } from "./BrowserTabs";
 import { claimRequest, isFreshRequest } from "./requests";
 import { TerminalView, type TerminalViewHandle } from "./TerminalView";
 import {
-  DEFAULT_TERMINAL_SETTINGS, initialTerminalTabs, isTerminalSettings, samePath, SCROLLBACK_CHOICES, terminalTabsReducer, type CursorStyle,
+  DEFAULT_TERMINAL_SETTINGS, initialTerminalTabs, isTerminalSettings, samePath, SCROLLBACK_CHOICES, terminalInput, terminalTabsReducer, type CursorStyle,
 } from "./terminalModel";
 
 type Menu = "profiles" | "settings" | null;
@@ -50,7 +50,7 @@ export function TerminalPane({ root, expanded, visible, onExpand, onClose, reque
 
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const create = React.useCallback(async (profile?: string, hostId?: string) => {
+  const create = React.useCallback(async (profile?: string, hostId?: string): Promise<string | undefined> => {
     const terminal = getDesktopApi()?.terminal;
     const { root: cwd, settings: current } = latest.current;
     if (!terminal || (!cwd && !hostId) || creating.current) return;
@@ -60,12 +60,14 @@ export function TerminalPane({ root, expanded, visible, onExpand, onClose, reque
     try {
       const info = await terminal.create(hostId ? { hostId, cols: 80, rows: 24 } : { root: cwd, profile: profile ?? current.profile, cols: 80, rows: 24 });
       if (mounted.current) dispatch({ type: "add", info });
+      return info.id;
     } catch (error) {
       if (mounted.current) setFailure(errorText(error));
     } finally {
       creating.current = false;
       if (mounted.current) setBusy(false);
     }
+    return undefined;
   }, []);
   const createRef = React.useRef(create);
   createRef.current = create;
@@ -100,8 +102,12 @@ export function TerminalPane({ root, expanded, visible, onExpand, onClose, reque
   // "Open a terminal" requested by another pane or the title row.
   React.useEffect(() => {
     if (!claimRequest("terminal", request)) return;
-    const hostId = request?.arg.kind === "terminal" ? request.arg.hostId : undefined;
-    void (booted.current ?? Promise.resolve()).then(() => createRef.current(undefined, hostId));
+    const arg = request?.arg.kind === "terminal" ? request.arg : undefined;
+    void (booted.current ?? Promise.resolve()).then(async () => {
+      const id = await createRef.current(undefined, arg?.hostId);
+      // The shell queues what is typed before its prompt is ready, so the command can be sent at once.
+      if (id && arg?.command) getDesktopApi()?.terminal.write(id, terminalInput(arg.command, arg.cwd, arg.shell));
+    });
   }, [request]);
 
   const closeTab = React.useCallback((id: string) => {

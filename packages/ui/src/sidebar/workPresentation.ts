@@ -11,6 +11,8 @@ import type { AssistantBlock, AssistantTurn } from "./types";
 
 const isNotice = (block: AssistantBlock) => block.kind === "verification" || block.kind === "error" && !block.retrying || block.kind === "max-steps";
 
+const isPresentedFiles = (block: AssistantBlock) => block.kind === "tool" && (block.name === "PresentFiles" || block.name === "WritePlan" || block.name === "write_plan") && block.status !== "running";
+
 /** Keep the final reply and actionable notices outside folded work history. */
 export function splitWork(turn: AssistantTurn, running: boolean): { activity: AssistantBlock[]; conclusion: AssistantBlock[] } {
   if (running) return { activity: turn.blocks, conclusion: [] };
@@ -36,6 +38,12 @@ export function splitWork(turn: AssistantTurn, running: boolean): { activity: As
   // Recovery and evidence should remain available even if later work follows.
   conclusion = [...activity.filter(isNotice), ...conclusion];
   activity = activity.filter(block => !isNotice(block));
+  // The deliverables card (output files, the plan) belongs with the final reply, not in the folded work.
+  const presented = activity.filter(isPresentedFiles);
+  if (presented.length) {
+    activity = activity.filter(block => !isPresentedFiles(block));
+    conclusion = [...conclusion, ...presented];
+  }
   return { activity, conclusion };
 }
 

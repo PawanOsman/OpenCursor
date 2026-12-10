@@ -12,7 +12,7 @@
 // preview/pinned tabs. Everything goes through window.desktop.fs; the main
 // process keeps every path inside the folder.
 import * as React from "react";
-import { DESKTOP_LIMITS, errorCode, errorText, getDesktopApi, type FsFindResult, type FsReadResult } from "../../../shared/desktopApi";
+import { DESKTOP_LIMITS, errorCode, errorText, getDesktopApi, previewMimeFor, type FsFindResult, type FsReadResult } from "../../../shared/desktopApi";
 import { Icon } from "../../../shared/icons";
 import { PaneHeader } from "../dock/PaneHeader";
 import { DkMenu, type DkMenuItem } from "../Menu";
@@ -21,6 +21,8 @@ import { usePersistedState } from "../storage";
 import type { PaneProps } from "../types";
 import { NoFolderNotice } from "./NoFolderNotice";
 import { CodeView } from "./CodeView";
+import { MarkdownView } from "../../../shared/MarkdownView";
+import { isMarkdownPath } from "../../../shared/markdown";
 import { FileTree, fileIcon } from "./FileTree";
 import { claimRequest } from "./requests";
 import { ancestorsOf, closeTab, flattenTree, NO_TABS, openTab, type DirState, type TabsState } from "./filesModel";
@@ -467,26 +469,40 @@ function ViewerBody({ viewer, active, prefs, jump, onReveal, onCloseTab }: {
   const { result } = viewer;
   if (result.preview) {
     return (
-      <div className="dk-files-image">
-        <img src={result.preview.dataUrl} alt={baseName(viewer.path)} />
-        <div className="dk-muted">{result.preview.mime} &middot; {formatBytes(result.size)}</div>
+      <div className="dk-files-image" data-kind={result.preview.mime.split("/")[0]}>
+        {result.preview.mime.startsWith("video/") ? <video src={result.preview.dataUrl} controls preload="metadata" aria-label={baseName(viewer.path)} />
+          : result.preview.mime.startsWith("audio/") ? <audio src={result.preview.dataUrl} controls preload="metadata" aria-label={baseName(viewer.path)} />
+          : result.preview.mime === "application/pdf" ? <iframe className="dk-files-pdf" src={result.preview.dataUrl} title={baseName(viewer.path)} />
+          : <img src={result.preview.dataUrl} alt={baseName(viewer.path)} />}
+        <div className="dk-muted">{result.preview.mime} &middot; {formatBytes(result.size)} &middot; <button type="button" className="dk-chip" onClick={() => onReveal(viewer.path)}>Show in file manager</button></div>
       </div>
     );
   }
   if (result.binary) {
     return (
       <div className="dk-empty">
-        <div>Binary file ({formatBytes(result.size)}) can&rsquo;t be shown here.</div>
+        <div>{result.size > DESKTOP_LIMITS.fsPreviewBytes && previewMimeFor(viewer.path) ? `This file (${formatBytes(result.size)}) is too large to preview here.` : `Binary file (${formatBytes(result.size)}) can’t be shown here.`}</div>
         <div className="dk-pane-fail-actions"><button type="button" className="dk-chip" onClick={() => onReveal(viewer.path)}>Reveal in file manager</button></div>
       </div>
     );
   }
   if (result.size === 0) return <div className="dk-empty">This file is empty.</div>;
+  return <TextFile result={result} path={viewer.path} prefs={prefs} jump={jump} />;
+}
+
+/** A text file: Markdown is drawn formatted (Source toggles the raw text), everything else as highlighted code. */
+function TextFile({ result, path, prefs, jump }: { result: FsReadResult; path: string; prefs: FilesPrefs; jump?: { line: number; nonce: number } }) {
+  const markdown = isMarkdownPath(path);
+  const [source, setSource] = React.useState(false);
+  React.useEffect(() => { setSource(false); }, [path]);
+  const formatted = markdown && !source;
   return (
     <>
       {result.truncated && <div className="dk-files-banner" role="status">Showing the first {formatBytes(DESKTOP_LIMITS.fsReadBytes)} of {formatBytes(result.size)}.</div>}
-      <CodeView text={result.text} path={viewer.path} wrap={prefs.wrap} tabSize={prefs.tabSize} whitespace={prefs.whitespace}
-        line={jump?.line} jumpNonce={jump?.nonce} />
+      {markdown && <div className="dk-files-mdbar"><button type="button" className="dk-chip" aria-pressed={!formatted} onClick={() => setSource(value => !value)}>{formatted ? "Source" : "Preview"}</button></div>}
+      {formatted
+        ? <div className="dk-files-md" tabIndex={0} role="region" aria-label={`Contents of ${path}`}><MarkdownView text={result.text} /></div>
+        : <CodeView text={result.text} path={path} wrap={prefs.wrap} tabSize={prefs.tabSize} whitespace={prefs.whitespace} line={jump?.line} jumpNonce={jump?.nonce} />}
     </>
   );
 }

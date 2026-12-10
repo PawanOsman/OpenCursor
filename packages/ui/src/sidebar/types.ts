@@ -262,6 +262,7 @@ export type OutMessage =
   /** Interactive send only: ask the host which mentioned MCP servers are disabled (queued sends never ask). */
   | { type: "checkMentions"; requestId: string; text: string }
   | { type: "enableMcpServers"; requestId: string; servers: string[] }
+  | { type: "runInTerminal"; command: string; cwd?: string }
   | { type: "openFile"; path: string; startLine?: number; endLine?: number }
   | { type: "openMention"; kind: MentionKind; path: string }
   | { type: "acceptChange"; path: string }

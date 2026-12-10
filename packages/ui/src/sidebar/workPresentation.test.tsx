@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { splitWork, hasLiveWork } from "./workPresentation";
-import type { AssistantTurn, ToolBlock } from "./types";
+import type { AssistantBlock, AssistantTurn, ToolBlock } from "./types";
 
 const tool: ToolBlock = { kind: "tool", callId: "test", name: "Shell", input: {}, status: "completed" };
 describe("work and conclusion presentation", () => {
@@ -39,5 +39,25 @@ describe("work and conclusion presentation", () => {
   it("keeps live tools from previous steering segments open", () => {
     expect(hasLiveWork([{ ...tool, subStatus: "running" }])).toBe(true);
     expect(hasLiveWork([tool])).toBe(false);
+  });
+});
+
+describe("presented files", () => {
+  const tool = (name: string): AssistantBlock => ({ kind: "tool", callId: name, name, input: {}, status: "completed" });
+  it("moves the PresentFiles card out of folded work and after the final reply", () => {
+    const turn = { role: "assistant", blocks: [tool("Shell"), tool("PresentFiles"), { kind: "text", text: "Done." }] } as AssistantTurn;
+    const { activity, conclusion } = splitWork(turn, false);
+    expect(activity.map(b => b.kind === "tool" && b.name)).toEqual(["Shell"]);
+    expect(conclusion.map(b => b.kind === "tool" ? b.name : b.kind)).toEqual(["text", "PresentFiles"]);
+  });
+  it("keeps the plan card after the final reply too", () => {
+    const turn = { role: "assistant", blocks: [tool("Read"), tool("WritePlan"), { kind: "text", text: "Plan written." }] } as AssistantTurn;
+    const { activity, conclusion } = splitWork(turn, false);
+    expect(activity.map(b => b.kind === "tool" && b.name)).toEqual(["Read"]);
+    expect(conclusion.map(b => b.kind === "tool" ? b.name : b.kind)).toEqual(["text", "WritePlan"]);
+  });
+  it("keeps it in the activity while the run is live", () => {
+    const turn = { role: "assistant", blocks: [tool("PresentFiles")] } as AssistantTurn;
+    expect(splitWork(turn, true).activity).toHaveLength(1);
   });
 });

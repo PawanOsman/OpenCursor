@@ -190,8 +190,8 @@ describe("main window prompt host", () => {
   it("shows a read-only viewer with the file name, line count, line numbers and a copy button", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    ask({ id: "m1", kind: "view", title: "notes.md", text: "one\ntwo\nthree", line: 2 });
-    expect(dialog()?.querySelector("h2")?.textContent).toBe("notes.md");
+    ask({ id: "m1", kind: "view", title: "notes.txt", text: "one\ntwo\nthree", line: 2 });
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("notes.txt");
     expect(dialog()?.textContent).toContain("3 lines");
     expect(container.querySelector(".dk-viewer-gutter")?.textContent).toBe("1\n2\n3");
     expect(container.querySelector(".dk-viewer-code")?.textContent).toBe("one\ntwo\nthree");

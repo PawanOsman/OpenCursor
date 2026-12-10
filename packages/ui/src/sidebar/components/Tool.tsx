@@ -20,6 +20,7 @@ import { MarkdownView } from "../../shared/MarkdownView";
 import { vscode } from "../../shared/vscode";
 import type { ToolBlock, OutMessage, AssistantBlock, FileIconInfo } from "../types";
 import { ComputerShots } from "./ComputerShots";
+import { FileActions } from "./FileActions";
 
 function post(msg: OutMessage) {
   vscode.postMessage(msg);
@@ -656,6 +657,46 @@ export function ReadLine({ block }: { block: ToolBlock }) {
   );
 }
 
+function humanSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(bytes < 10240 ? 1 : 0) + " KB";
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
+
+/** Files the agent produced as the result of the task; each opens in the viewer on click. */
+export function OutputFilesCard({ block }: { block: ToolBlock }) {
+  const files = React.useMemo(() => {
+    const requested: string[] = Array.isArray(block.input?.files) ? block.input.files.filter((p: unknown): p is string => typeof p === "string") : [];
+    const text = typeof block.result === "string" ? block.result : "";
+    try {
+      const parsed = JSON.parse(text.slice(0, text.lastIndexOf("}") + 1));
+      if (Array.isArray(parsed?.files)) return (parsed.files as Array<{ path: string; size?: number }>).filter(file => typeof file?.path === "string");
+    } catch { /* result not reported yet: fall back to what was requested */ }
+    return block.status === "error" ? [] : requested.map(path => ({ path, size: undefined as number | undefined }));
+  }, [block.input, block.result, block.status]);
+  if (!files.length) return null;
+  return (
+    <div className="output-files" role="group" aria-label="Output files">
+      <div className="output-files-title">{files.length === 1 ? "Output file" : "Output files"}</div>
+      {files.map(file => {
+        const name = basename(file.path), dir = file.path.slice(0, Math.max(0, file.path.length - name.length)).replace(/[\/]+$/, "");
+        return (
+          <div key={file.path} className="output-file">
+            <button type="button" className="output-file-main" title={file.path} aria-label={"Open " + name} onClick={() => post({ type: "openFile", path: file.path })}>
+              <span className="ricon"><FileIcon path={file.path} fallback="file" /></span>
+              <span className="output-file-name">{name}</span>
+              <span className="output-file-dir">{dir}</span>
+              {file.size !== undefined && <span className="output-file-size">{humanSize(file.size)}</span>}
+            </button>
+            <FileActions path={file.path} compact />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 interface QItem { question: string; options?: string[]; multiple?: boolean; type?: "choices" | "text" | "textArea" | "number" | "date"; required?: boolean; placeholder?: string; id?: string }
 
 // Normalize plain strings and {id,label} option objects to strings.
@@ -863,6 +904,7 @@ function ToolCardInner({ block, onImplement, onOpenSubagent, awaitingApproval }:
   if (block.name === "write_plan" || block.name === "WritePlan") return <PlanCard block={block} onImplement={onImplement} />;
   if (block.name === "ask_question" || block.name === "AskQuestion") return <QuestionCard block={block} />;
   if (block.name === "read_file" || block.name === "Read") return <ReadLine block={block} />;
+  if (block.name === "PresentFiles") return <OutputFilesCard block={block} />;
   if (block.name === "todo_write" || block.name === "todo_read" || block.name === "TodoWrite" || block.name === "TodoRead") return <TodoList block={block} />;
   if (block.name === "task" || block.name === "Task") return <SubagentCard block={block} onOpen={onOpenSubagent} awaitingApproval={awaitingApproval} />;
 

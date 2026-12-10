@@ -32,7 +32,8 @@ export type Unsubscribe = () => void;
 export const DESKTOP_LIMITS = {
   fsListEntries: 2000,
   fsReadBytes: 256 * 1024,
-  fsImageBytes: 2 * 1024 * 1024,
+  /** Largest image, video, audio or PDF file the viewer loads (sent whole as a data URL). */
+  fsPreviewBytes: 32 * 1024 * 1024,
   fsFindResults: 200,
   fsFindFiles: 20_000,
   fsFindTimeoutMs: 8000,
@@ -162,6 +163,18 @@ export interface FsEntry {
   /** A link that leaves the folder: shown but never opened. */
   outside?: boolean;
 }
+/** MIME types the file viewer can display directly, by lower-case extension (with the dot). */
+const PREVIEW_MIME: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bmp": "image/bmp", ".avif": "image/avif",
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg", ".mov": "video/mp4",
+  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".m4a": "audio/mp4", ".flac": "audio/flac", ".aac": "audio/aac", ".opus": "audio/ogg",
+  ".pdf": "application/pdf",
+};
+export function previewMimeFor(path: string): string | undefined {
+  const dot = path.lastIndexOf(".");
+  return dot < 0 ? undefined : PREVIEW_MIME[path.slice(dot).toLowerCase()];
+}
+
 export interface FsListResult { root: string; path: string; entries: FsEntry[]; truncated: boolean }
 export interface FsReadResult {
   path: string;
@@ -170,7 +183,7 @@ export interface FsReadResult {
   /** UTF-8 text, at most DESKTOP_LIMITS.fsReadBytes; empty for binary files. */
   text: string;
   truncated: boolean;
-  /** Small png/jpg/gif/webp/svg files are returned as a data URL for the viewer. */
+  /** Image, video, audio and PDF files up to DESKTOP_LIMITS.fsPreviewBytes are returned as a data URL for the viewer. */
   preview?: { mime: string; dataUrl: string };
 }
 export interface FsStat { path: string; dir: boolean; size: number; mtimeMs: number }
@@ -327,6 +340,12 @@ export interface DesktopBrowserApi {
 export interface DesktopSystemApi {
   /** Shows a file or folder inside `root` in the OS file manager. */
   reveal(opts: { root?: string; path?: string }): Promise<void>;
+  /**
+   * Acts on one local file the user is looking at: open it with the default app, show it in the file manager, or save a copy
+   * (Download, through a save dialog). Resolves to the saved path for "save" (undefined if cancelled) and to a message when the
+   * file was refused (programs and scripts are never launched, only shown in the file manager).
+   */
+  fileAction(opts: { path: string; action: "open" | "reveal" | "save" }): Promise<{ saved?: string; refused?: string }>;
   /** https:// and http:// only. */
   openExternal(url: string): Promise<void>;
   copyText(text: string): Promise<void>;

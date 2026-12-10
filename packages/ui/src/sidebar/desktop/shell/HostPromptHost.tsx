@@ -12,13 +12,20 @@
 // time. The Settings dialog has its own host (settings/panels/HostPromptHost.tsx) for questions asked while it is open;
 // both speak the protocol in shared/hostPrompt.ts.
 import * as React from "react";
-import { getDesktopApi, type DesktopPromptApi } from "../../../shared/desktopApi";
+import { DESKTOP_LIMITS, getDesktopApi, type DesktopPromptApi } from "../../../shared/desktopApi";
 import { HOST_PROMPT_LIMITS, confirmDefaultIndex, confirmTitle, isDestructiveLabel, parseQuestionMessage, type HostQuestionMessage } from "../../../shared/hostPrompt";
 import { Icon } from "../../../shared/icons";
+import { MarkdownView } from "../../../shared/MarkdownView";
+import { isMarkdownPath } from "../../../shared/markdown";
+import { FileActions } from "../../components/FileActions";
+import { highlightLines, languageForFile } from "../panes/codeLines";
+import { formatBytes } from "../panes/pathUtils";
 import { useOverlayLock } from "../overlay";
 import "./host-prompt.css";
 
 const DEFAULT_TITLE = "OpenCursor";
+/** Longest viewer text that is syntax-highlighted. */
+const HIGHLIGHT_VIEW_CHARS = 300_000;
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), a[href], [tabindex="0"]';
 
 /** Modal shell: aria-modal dialog, focus trap, Esc and backdrop dismissal, focus restored to the opener. */
@@ -166,23 +173,48 @@ export function TextViewer({ question, done }: { question: Of<"view">; done(): v
     const lineHeight = probe ? parseFloat(getComputedStyle(probe).lineHeight) || 18 : 18;
     box.scrollTop = Math.max(0, marked.top * lineHeight - box.clientHeight / 2);
   }, [marked?.top]);
+  // Highlighted by file name, like the Files pane (very large files stay plain).
+  const codeHtml = React.useMemo(() => {
+    if (question.media || question.binary) return "";
+    const language = question.path || question.title ? languageForFile(question.path || question.title) : "plaintext";
+    return highlightLines(question.text, question.text.length > HIGHLIGHT_VIEW_CHARS ? "plaintext" : language).join("\n");
+  }, [question.text, question.path, question.title, question.media, question.binary]);
   const numbers = React.useMemo(() => Array.from({ length: lines }, (_, index) => index + 1 + first).join("\n"), [lines, first]);
   const cutBefore = first > 0, cutAfter = !!question.truncated && first + lines < total;
   const note = question.truncated
     ? `Showing lines ${(first + 1).toLocaleString()} to ${(first + lines).toLocaleString()} of ${total.toLocaleString()}${cutBefore || cutAfter ? " (the file is large: the rest is not shown)" : ""}${pastEnd ? `. Line ${(question.line! + 1).toLocaleString()} is past the end.` : ""}`
     : `${lines.toLocaleString()} ${lines === 1 ? "line" : "lines"}${pastEnd ? `. Line ${(question.line! + 1).toLocaleString()} is past the end.` : ""}`;
+  const markdown = !question.media && !question.binary && isMarkdownPath(question.path || question.title);
+  const [mode, setMode] = React.useState<"preview" | "source">("preview");
+  // Markdown opens formatted; Source shows the raw text.
+  const showRendered = markdown && mode === "preview";
+  const isMedia = !!question.media, isBinary = !!question.binary && !isMedia;
+  const [actionNote, setActionNote] = React.useState("");
   return <PromptFrame title={question.title || DEFAULT_TITLE} wide onClose={done}>
     <div className="dk-viewer-meta">
-      <span>{note}</span>
-      <button type="button" className="btn-ghost" onClick={() => { void copyText(question.text).then(ok => { setCopied(ok); if (ok) window.setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "Copied" : "Copy"}</button>
+      <span>{showRendered ? "Formatted" : isMedia || isBinary ? (question.size !== undefined ? formatBytes(question.size) : "") : note}{actionNote && ` · ${actionNote}`}</span>
+      <span className="dk-viewer-tools">
+        {markdown && <button type="button" className="btn-ghost" aria-pressed={!showRendered} onClick={() => setMode(showRendered ? "source" : "preview")}>{showRendered ? "Source" : "Preview"}</button>}
+        {question.path && <FileActions path={question.path} onNote={setActionNote} />}
+        {!isMedia && !isBinary && <button type="button" className="btn-ghost" onClick={() => { void copyText(question.text).then(ok => { setCopied(ok); if (ok) window.setTimeout(() => setCopied(false), 1500); }); }}>{copied ? "Copied" : "Copy"}</button>}
+      </span>
     </div>
-    <div ref={scroller} className="dk-viewer-scroll" tabIndex={0} role="region" aria-label={`Contents of ${question.title}`} data-dialog-autofocus>
+    {isMedia ? <div className="dk-viewer-media" data-dialog-autofocus tabIndex={0}>
+      {question.media!.mime.startsWith("video/") ? <video src={question.media!.dataUrl} controls preload="metadata" aria-label={question.title} />
+        : question.media!.mime.startsWith("audio/") ? <audio src={question.media!.dataUrl} controls preload="metadata" aria-label={question.title} />
+        : question.media!.mime === "application/pdf" ? <iframe title={question.title} src={question.media!.dataUrl} />
+        : <img src={question.media!.dataUrl} alt={question.title} />}
+    </div> : isBinary ? <div className="dk-viewer-media dk-viewer-binary" data-dialog-autofocus tabIndex={0}>
+      <div>This file can&rsquo;t be previewed here{question.size !== undefined && question.size > DESKTOP_LIMITS.fsPreviewBytes ? " because it is too large" : ""}.</div>
+      <div className="dk-muted">Use Open to view it in its own app, or Download to save a copy.</div>
+    </div> : showRendered ? <div className="dk-viewer-scroll dk-viewer-md" tabIndex={0} role="region" aria-label={`Contents of ${question.title}`} data-dialog-autofocus><MarkdownView text={question.text} /></div>
+    : <div ref={scroller} className="dk-viewer-scroll" tabIndex={0} role="region" aria-label={`Contents of ${question.title}`} data-dialog-autofocus>
       <div className="dk-viewer-body">
         {marked && <div className="dk-viewer-mark" aria-hidden="true" data-viewer-mark style={{ top: `calc(var(--sp-3) + ${marked.top * 18}px)`, height: marked.count * 18 }} />}
         <pre className="dk-viewer-gutter" aria-hidden="true">{numbers}</pre>
-        <pre className="dk-viewer-code">{question.text}</pre>
+        <pre className="dk-viewer-code" dangerouslySetInnerHTML={{ __html: codeHtml }} />
       </div>
-    </div>
+    </div>}
     <div className="modal-actions"><button type="button" className="btn-primary" onClick={done}>Close</button></div>
   </PromptFrame>;
 }

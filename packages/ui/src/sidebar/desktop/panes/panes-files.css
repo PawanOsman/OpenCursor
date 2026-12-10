@@ -374,6 +374,11 @@
 	background:
 		repeating-conic-gradient(var(--surface-2) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
 }
+.dk-files-image video { max-width: 100%; max-height: calc(100% - 28px); border-radius: var(--r-sm); background: #000; }
+.dk-files-image audio { width: min(480px, 100%); }
+.dk-files-image[data-kind="application"] { padding: 0; justify-content: flex-start; align-items: stretch; gap: 0; }
+.dk-files-image .dk-files-pdf { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--surface-2); }
+.dk-files-image[data-kind="application"] > .dk-muted { padding: var(--sp-3) var(--sp-6); text-align: center; }
 .dk-files-notice {
 	position: absolute;
 	left: var(--sp-6);
@@ -889,3 +894,5 @@ html[data-motion="reduced"] .dk-changes .status-spinner,
 html[data-motion="reduced"] .dk-tasks .status-spinner {
 	animation-duration: 3s;
 }
+.dk-files-mdbar { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-6); border-bottom: 1px solid var(--line-soft, var(--line)); }
+.dk-files-md { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-6) var(--sp-8); }

@@ -30,9 +30,28 @@ function addCopyButtons(nodes: readonly ChildNode[]): void {
       button.title = "Copy code";
       button.setAttribute("aria-label", "Copy code");
       button.innerHTML = COPY_ICON;
+      const lang = SHELL_LANGUAGE.exec(pre.querySelector("code")?.className ?? "")?.[1];
+      if (lang) {
+        const run = document.createElement("button");
+        run.type = "button";
+        run.className = "code-run";
+        run.title = "Run in terminal";
+        run.setAttribute("aria-label", "Run in terminal");
+        run.innerHTML = RUN_ICON;
+        pre.append(run);
+      }
       pre.append(button);
     }
   }
+}
+
+const RUN_ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M4.5 2.8v10.4a.6.6 0 0 0 .9.5l8.2-5.2a.6.6 0 0 0 0-1L5.4 2.3a.6.6 0 0 0-.9.5z"/></svg>';
+const SHELL_LANGUAGE = /(?:^|\s)language-(bash|powershell)(?:\s|$)/;
+
+/** Asks the host window to run a code block's command in a terminal (the desktop layout and the VS Code sidebar each listen for this). */
+export function runInTerminal(command: string, cwd: string | undefined, shell: "bash" | "powershell"): void {
+  const body = command.replace(/s+$/, "").slice(0, 8000);
+  if (body.trim()) window.dispatchEvent(new CustomEvent("dk-run-in-terminal", { detail: { command: body, cwd, shell } }));
 }
 
 function copyText(text: string): Promise<boolean> {
@@ -70,6 +89,14 @@ function jumpToFootnote(event: React.MouseEvent<HTMLElement>): boolean {
 /** Click handler for the copy buttons of a markdown view (one delegated listener, since blocks are re-created while streaming). */
 export function onMarkdownClick(event: React.MouseEvent<HTMLElement>): void {
   if (jumpToFootnote(event)) return;
+  const run = (event.target as Element | null)?.closest?.(".code-run") as HTMLButtonElement | null;
+  if (run && event.currentTarget.contains(run)) {
+    event.preventDefault();
+    const pre = run.parentElement as HTMLElement | null;
+    const lang = SHELL_LANGUAGE.exec(pre?.querySelector("code")?.className ?? "")?.[1] as "bash" | "powershell" | undefined;
+    if (pre && lang) runInTerminal(pre.querySelector("code")?.textContent ?? "", pre.dataset.cwd || undefined, lang);
+    return;
+  }
   const button = (event.target as Element | null)?.closest?.(".code-copy") as HTMLButtonElement | null;
   if (!button || !event.currentTarget.contains(button)) return;
   event.preventDefault();

@@ -7,14 +7,13 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
-import { DESKTOP_LIMITS, type FsEntry, type FsFindHit, type FsFindResult, type FsListResult, type FsReadResult, type FsStat } from "@opencursor/ui/shared/desktopApi";
+import { DESKTOP_LIMITS, previewMimeFor, type FsEntry, type FsFindHit, type FsFindResult, type FsListResult, type FsReadResult, type FsStat } from "@opencursor/ui/shared/desktopApi";
 import { parseRemoteRef } from "@opencursor/core/remote/ref";
 import { shq } from "@opencursor/core/remote/quote";
 import { getRemoteRuntime } from "@opencursor/core/remote/runtime";
 import { fail } from "../guard";
 import { toDesktopError } from "./errors";
 
-const IMAGE_MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bmp": "image/bmp" };
 const SKIP_DIRS = [".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", "target"];
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
@@ -111,11 +110,10 @@ export async function readRemote(ref: string, relPath: unknown): Promise<FsReadR
 	try { info = await scope.fs.stat(file.abs); } catch (e) { throw toDesktopError(e, "UNREADABLE"); }
 	await assertInsideRoot(scope, root, file.abs);
 	if (!info.isFile()) fail("NOT_A_FILE", "Not a file");
-	const ext = file.rel.includes(".") ? file.rel.slice(file.rel.lastIndexOf(".")).toLowerCase() : "";
-	const mime = IMAGE_MIME[ext];
+	const mime = previewMimeFor(file.rel);
 	try {
-		if (mime && info.size <= DESKTOP_LIMITS.fsImageBytes) {
-			const buffer = await scope.fs.readRange(file.abs, 0, DESKTOP_LIMITS.fsImageBytes);
+		if (mime && info.size <= DESKTOP_LIMITS.fsPreviewBytes) {
+			const buffer = await scope.fs.readRange(file.abs, 0, DESKTOP_LIMITS.fsPreviewBytes);
 			return { path: file.rel, size: info.size, binary: true, text: "", truncated: false, preview: { mime, dataUrl: `data:${mime};base64,${buffer.toString("base64")}` } };
 		}
 		const buffer = await scope.fs.readRange(file.abs, 0, DESKTOP_LIMITS.fsReadBytes);

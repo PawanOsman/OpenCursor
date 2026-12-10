@@ -154,3 +154,15 @@ export const samePath = (a: string, b: string): boolean => {
   const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   return norm(a) === norm(b);
 };
+
+/**
+ * What to type into a shell to run a code block: an optional `cd` into the directory the block belongs to (a `cwd=` fence
+ * attribute; unsafe values were already dropped), then the block's own lines, each ending with Enter.
+ */
+export function terminalInput(command: string, cwd?: string, shell?: "bash" | "powershell"): string {
+  const lines = command.replace(/\r\n?/g, "\n").replace(/\s+$/, "").split("\n");
+  const safeCwd = cwd && cwd.length <= 1024 && !/[\r\n"`$%]/.test(cwd) ? cwd : undefined;
+  // PowerShell and POSIX shells both take `cd "dir"`; the quoting is the same either way.
+  void shell;
+  return [...(safeCwd ? [`cd "${safeCwd}"`] : []), ...lines].map(line => line + "\r").join("");
+}

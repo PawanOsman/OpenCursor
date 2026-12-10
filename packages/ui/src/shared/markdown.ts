@@ -16,6 +16,12 @@ import { hasFootnotes, resetFootnotes, richMarkdown } from "./markdownExtensions
 // Keep highlighting bounded across all blocks in a streaming response.
 const HIGHLIGHT_BUDGET = 128_000;
 let highlightRemaining = 0;
+/** The directory named by `cwd=...` in a code fence's info string (quoted or bare); undefined when absent or unsafe to type into a shell. */
+export function shellCwd(info: string | undefined): string | undefined {
+  const match = info && /\bcwd=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(info);
+  const value = match ? (match[1] ?? match[2] ?? match[3]) : undefined;
+  return value && value.length <= 1024 && !/[\r\n"`$%]/.test(value) ? value : undefined;
+}
 const marked = new Marked(richMarkdown, {
   gfm: true,
   breaks: true,
@@ -32,7 +38,9 @@ const marked = new Marked(richMarkdown, {
       }
       const content = highlightCode(prefix, language) + escapeCodeHtml(code.slice(prefix.length));
       // data-language is the label the code block's header shows (the copy button is added by MarkdownView).
-      return `<pre data-language="${escapeCodeHtml(found.label)}"><code class="language-${language}">${content}</code></pre>\n`;
+      // A fence like ```bash cwd=/path tells the Run button where the command belongs.
+      const cwd = shellCwd(lang);
+      return `<pre data-language="${escapeCodeHtml(found.label)}"${cwd && (language === "bash" || language === "powershell") ? ` data-cwd="${escapeCodeHtml(cwd)}"` : ""}><code class="language-${language}">${content}</code></pre>\n`;
     },
     // GitHub alerts: "> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]", "> [!WARNING]", "> [!CAUTION]".
     blockquote({ tokens }) {
@@ -72,7 +80,7 @@ const TAG_ATTRS: Record<string, Set<string>> = {
   a: new Set(["href"]), img: new Set(["src", "alt", "width", "height"]), ol: new Set(["start"]),
   th: new Set(["colspan", "rowspan"]), td: new Set(["colspan", "rowspan"]), col: new Set(["span"]),
   input: new Set(["type", "checked", "disabled"]), details: new Set(["open"]),
-  span: new Set(["data-kind", "data-path", "data-element", "data-footnote"]), code: new Set(["data-language"]), pre: new Set(["data-language"]),
+  span: new Set(["data-kind", "data-path", "data-element", "data-footnote"]), code: new Set(["data-language"]), pre: new Set(["data-language", "data-cwd"]),
   sup: new Set(["data-footnote"]), li: new Set(["data-footnote"]),
 };
 const SVG_ATTRS = new Set(["xmlns", "viewbox", "width", "height", "fill", "stroke", "stroke-width", "stroke-linecap",
@@ -241,3 +249,6 @@ export function basename(p: string): string {
   const parts = String(p).split(/[\\/]/);
   return parts[parts.length - 1] || p;
 }
+
+/** Files the viewers draw as formatted text (with a Source toggle). */
+export function isMarkdownPath(path: string): boolean { return /.(?:md|markdown|mdx)$/i.test(path); }

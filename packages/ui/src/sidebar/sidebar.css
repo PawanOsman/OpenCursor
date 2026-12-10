@@ -2584,6 +2584,54 @@ button.working-head:focus-visible { outline: 1px solid var(--control-focus-borde
 	position: relative;
 }
 
+.output-files {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-2);
+	width: 100%;
+	padding: var(--sp-4);
+	border: 1px solid var(--line);
+	border-radius: var(--r-md, var(--r-sm));
+	background: var(--surface-1);
+}
+.output-files-title {
+	font-size: var(--fs-sm);
+	color: var(--fg-dim);
+	padding: 0 var(--sp-2);
+}
+.output-file {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-2);
+	min-height: 34px;
+	padding: 2px 4px 2px 0;
+	border: 1px solid var(--line-soft, var(--line));
+	border-radius: var(--r-sm);
+	background: var(--surface-2, var(--surface-1));
+	overflow: hidden;
+}
+.output-file:hover, .output-file:focus-within { border-color: var(--line); background: var(--surface-3, var(--surface-2)); }
+.output-file-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	min-height: 30px;
+	padding: 4px 8px;
+	text-align: left;
+	font: inherit;
+	font-size: var(--fs-base);
+	color: var(--fg);
+	cursor: pointer;
+	background: none;
+	border: 0;
+}
+.output-file-main:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: -2px; }
+.output-file .ricon { flex: 0 0 auto; display: inline-flex; color: var(--fg-dim); }
+.output-file-name { font-weight: 600; white-space: nowrap; }
+.output-file-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-dim); font-size: var(--fs-sm); }
+.output-file-size { flex: 0 0 auto; color: var(--fg-dim); font-size: var(--fs-sm); }
 .read-line {
 	display: flex;
 	align-items: center;
@@ -5590,7 +5638,7 @@ body.vscode-dark, body.vscode-high-contrast { --card-fill: var(--surface-1); --c
 	pointer-events: none;
 	user-select: none;
 }
-.markdown-content pre .code-copy {
+.markdown-content pre .code-copy, .markdown-content pre .code-run {
 	position: absolute;
 	top: 5px;
 	inset-inline-end: 6px;
@@ -5608,10 +5656,12 @@ body.vscode-dark, body.vscode-high-contrast { --card-fill: var(--surface-1); --c
 	opacity: .75;
 	transition: opacity var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.markdown-content pre:hover .code-copy, .markdown-content pre .code-copy:focus-visible, .markdown-content pre .code-copy.copied { opacity: 1; }
+.markdown-content pre .code-run { inset-inline-end: 34px; }
+.markdown-content pre:hover .code-copy, .markdown-content pre:hover .code-run, .markdown-content pre .code-run:focus-visible, .markdown-content pre .code-copy:focus-visible, .markdown-content pre .code-copy.copied { opacity: 1; }
+.markdown-content pre .code-run:hover { background: var(--surface-3); color: var(--green, #3c9); }
 .markdown-content pre .code-copy:hover { background: var(--surface-3); color: var(--fg); }
 .markdown-content pre .code-copy.copied { color: var(--green, #3c9); }
-.markdown-content pre .code-copy:focus-visible { outline: 2px solid var(--control-focus-border); outline-offset: -2px; }
+.markdown-content pre .code-run:focus-visible, .markdown-content pre .code-copy:focus-visible { outline: 2px solid var(--control-focus-border); outline-offset: -2px; }
 
 /* GitHub-style alerts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]). */
 .markdown-content blockquote.md-alert { --alert: var(--brand); border-inline-start-color: var(--alert); background: color-mix(in srgb, var(--alert) 9%, transparent); color: var(--fg); }

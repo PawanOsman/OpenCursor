@@ -43,7 +43,7 @@ describe("the desktop app opens no windows beyond the allowed ones", () => {
   });
 
   it("uses native pickers only where the disk must be browsed", () => {
-    expect(where(/dialog\.show(Open|Save)Dialog\s*\(/)).toEqual(["browserApi.ts", "computer/register.ts", "host.ts", "main.ts"]);
+    expect(where(/dialog\.show(Open|Save)Dialog\s*\(/)).toEqual(["browserApi.ts", "computer/register.ts", "host.ts", "main.ts", "systemApi.ts"]);
   });
 
   it("never opens a detached DevTools window or a page window", () => {

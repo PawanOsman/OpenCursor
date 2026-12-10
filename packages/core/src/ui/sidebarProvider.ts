@@ -1492,6 +1492,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         case "openFile":
           await this._openFile(data.path, data.startLine, data.endLine);
           break;
+        case "runInTerminal": {
+          // A code block's Run button (VS Code). The user clicked it; the desktop app runs these in its own Terminal pane instead.
+          const command = typeof data.command === "string" ? data.command.slice(0, 8000) : "";
+          if (!command.trim()) break;
+          const root = getWorkspaceRoot();
+          const wanted = typeof data.cwd === "string" && data.cwd && !/[\r\n]/.test(data.cwd) ? data.cwd : undefined;
+          const terminal = vscode.window.createTerminal({ name: "OpenCursor", cwd: root || undefined });
+          terminal.show();
+          if (wanted) terminal.sendText(`cd "${wanted}"`, true);
+          terminal.sendText(command, true);
+          break;
+        }
         case "getFileIcon": {
           const icon = resolveFileIcon(data.filename);
           this._view?.webview.postMessage({ type: "fileIcon", filename: data.filename, icon });

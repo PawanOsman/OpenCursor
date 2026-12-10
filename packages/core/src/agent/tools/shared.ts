@@ -76,6 +76,7 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   TodoRead: 120_000,
   WritePlan: 300_000,
   SwitchMode: 60_000,
+  PresentFiles: 60_000,
 };
 /** Default when a tool has no explicit entry. */
 export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;

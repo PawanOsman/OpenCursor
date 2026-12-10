@@ -11,6 +11,7 @@ import type { Mode } from "../types";
 import type { Tool } from "./types";
 
 import { readFileTool, listDirTool, globTool, fileSearchTool, readLintsTool, strReplaceTool, writeTool, deleteFileTool, editNotebookTool } from "./files";
+import { presentFilesTool } from "./present";
 import { grepTool, rgTool, semanticSearchTool, searchDocsTool } from "./search";
 import { runTerminalTool, awaitShellTool, killShellTool, writeStdinTool } from "./shell";
 import { browserNavigateTool, browserInspectTool, browserScreenshotTool, browserInteractTool, browserCloseTool } from "./browser";
@@ -85,6 +86,7 @@ export const TOOLS: Record<string, Tool> = {
   StrReplace: strReplaceTool,
   Write: writeTool,
   Delete: deleteFileTool,
+  PresentFiles: presentFilesTool,
   Shell: runTerminalTool,
   AwaitShell: awaitShellTool,
   KillShell: killShellTool,

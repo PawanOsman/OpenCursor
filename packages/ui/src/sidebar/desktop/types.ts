@@ -38,7 +38,7 @@ export interface PaneMeta {
 export type PaneOpenArg =
   | { kind: "file"; path: string; line?: number }
   | { kind: "url"; url: string }
-  | { kind: "terminal"; command?: string; /** Open a shell in the home directory of this SSH host (no folder, no session). */ hostId?: string };
+  | { kind: "terminal"; command?: string; /** Directory (absolute or relative to the folder) to `cd` into before the command. */ cwd?: string; shell?: "bash" | "powershell"; /** Open a shell in the home directory of this SSH host (no folder, no session). */ hostId?: string };
 
 /** Open request delivered to a pane; `nonce` changes on every request so repeated identical requests are seen. */
 export interface PaneOpenRequest { nonce: number; arg: PaneOpenArg }

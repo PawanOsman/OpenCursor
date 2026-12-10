@@ -98,6 +98,7 @@ const POLICIES: Record<string, ToolStreamPolicy> = {
 
   // Zero-arg or trivial tools: nothing to preview.
   TodoRead: NO_STREAM,
+  PresentFiles: NO_STREAM,
   todo_read: NO_STREAM,
   ReadLints: NO_STREAM,
   read_lints: NO_STREAM,

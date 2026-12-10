@@ -144,6 +144,7 @@ const TOOL_LABELS: Record<string, string> = {
   AwaitShell: "Waiting for shell",
   // CreatePlan
   WritePlan: "Creating plan",
+  PresentFiles: "Presenting files",
   // SwitchMode
   SwitchMode: "Switching mode",
   // MCP
@@ -1066,6 +1067,16 @@ export interface DesktopAppProps {
 export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   const [mode, setMode] = React.useState<Mode>("agent");
   const desktopLayout = isDesktop && !!desktop;
+  // A code block's Run button: the desktop layout opens its Terminal pane; in VS Code the host opens an editor terminal.
+  React.useEffect(() => {
+    if (isDesktop) return;
+    const onRun = (event: Event) => {
+      const { command, cwd } = (event as CustomEvent<{ command?: string; cwd?: string }>).detail ?? {};
+      if (command) post({ type: "runInTerminal", command, ...(cwd ? { cwd } : {}) });
+    };
+    window.addEventListener("dk-run-in-terminal", onRun);
+    return () => window.removeEventListener("dk-run-in-terminal", onRun);
+  }, []);
   const [models, setModels] = React.useState<string[]>([]);
   const [modelList, setModelList] = React.useState<ModelDef[]>([]);
   const [modelsStatus, setModelsStatus] = React.useState<ModelsStatus>();

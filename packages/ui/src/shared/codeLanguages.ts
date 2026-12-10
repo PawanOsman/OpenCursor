@@ -7,6 +7,8 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
+import { highlightShell } from "./shellHighlight";
+
 export interface CodeLanguage { id: string; label: string; aliases?: readonly string[] }
 
 export const CODE_LANGUAGES: readonly CodeLanguage[] = [
@@ -146,6 +148,7 @@ export function highlightCode(code: string, explicit = "auto"): string {
   const input = code.slice(0, 64_000);
   if (language === "diff") return input.split(/(\n)/).map(line => /^(?:\+[^+]|-[^-]|@@)/.test(line)
     ? `<span class="code-token-${line[0] === "+" ? "inserted" : line[0] === "-" ? "deleted" : "keyword"}">${escapeCodeHtml(line)}</span>` : escapeCodeHtml(line)).join("") + escapeCodeHtml(code.slice(input.length));
+  if (language === "bash" || language === "powershell") return highlightShell(input, language, escapeCodeHtml) + escapeCodeHtml(code.slice(input.length));
   const markup = language === "html" || language === "xml";
   const tokens = /<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)|#[^\n]*|--[^\n]*|\b(?:0x[\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|[A-Za-z_$][\w$-]*|[<>/][!?/]?/gi;
   let output = "", offset = 0;

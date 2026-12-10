@@ -21,6 +21,8 @@ import { FolderStore } from "./folderStore";
 import { createWatchCoalescer } from "./fsWatchFilter";
 import { isPlainLocalPath, sameFolder } from "./guard";
 import type { HostAnswer, HostQuestion } from "@opencursor/ui/shared/hostPrompt";
+import { DESKTOP_LIMITS, previewMimeFor } from "@opencursor/ui/shared/desktopApi";
+import { hasNul } from "./fsApi";
 
 export class Disposable {
   constructor(private readonly callback: () => unknown = () => {}) {}
@@ -321,6 +323,22 @@ class DesktopTerminal {
   hide() {}
   dispose() { this.process?.kill(); terminals.splice(terminals.indexOf(this), 1); }
 }
+/** What to show for a file that is media or binary; undefined for ordinary text (or when it cannot be read). */
+async function describeBinaryFile(file: string): Promise<{ media?: { mime: string; dataUrl: string }; binary?: boolean; size: number } | undefined> {
+  try {
+    const info = await fs.stat(file);
+    if (!info.isFile()) return undefined;
+    const mime = previewMimeFor(file);
+    if (mime && mime !== "image/svg+xml" && info.size <= DESKTOP_LIMITS.fsPreviewBytes) return { media: { mime, dataUrl: `data:${mime};base64,${(await fs.readFile(file)).toString("base64")}` }, size: info.size };
+    const handle = await fs.open(file, "r");
+    try {
+      const head = Buffer.alloc(Math.min(info.size, 8192));
+      await handle.read(head, 0, head.length, 0);
+      return hasNul(head) || mime ? { binary: true, size: info.size } : undefined;
+    } finally { await handle.close(); }
+  } catch { return undefined; }
+}
+
 export const window = {
   visibleTextEditors: [] as unknown[], activeTextEditor: undefined,
   terminals, onDidCloseTerminal: terminalClosed.event,
@@ -369,6 +387,18 @@ export const window = {
     }
   },
   async showTextDocument(value: DesktopDocument | Uri, _options?: unknown) {
+    // Images, video, audio, PDFs and other binary files are shown as such, not as garbled text.
+    if (value instanceof Uri && value.scheme === "file") {
+      const shown = await describeBinaryFile(value.fsPath);
+      if (shown) {
+        const prompts = options?.prompts;
+        setTimeout(() => {
+          if (!prompts?.canPrompt()) { console.info(`[viewer] ${path.basename(value.fsPath)} was not shown: no window is available`); return; }
+          void prompts.prompt({ kind: "view", title: path.basename(value.fsPath), text: "", path: value.fsPath, ...shown }).catch(error => console.error("Desktop file viewer failed", error));
+        }, 0);
+        return { document: new DesktopDocument(value, ""), selection: new Selection(0, 0, 0, 0), revealRange: (_range: Range, _type?: number) => {} };
+      }
+    }
     const doc = value instanceof Uri ? await workspace.openTextDocument(value) : value;
     // Never hand an agent-selected path to the OS shell: executable files must be displayed as text rather than launched
     // outside the approval boundary. The text opens in a read-only in-window dialog, never in a new window.
@@ -377,7 +407,7 @@ export const window = {
     // Callers reveal a range right after this resolves: wait one tick so the dialog opens at that line.
     setTimeout(() => {
       if (!prompts?.canPrompt()) { console.info(`[viewer] ${path.basename(doc.fileName)} was not shown: no window is available`); return; }
-      void prompts.prompt({ kind: "view", title: path.basename(doc.fileName) || "Untitled", text: doc.getText(), line, endLine }).catch(error => console.error("Desktop file viewer failed", error));
+      void prompts.prompt({ kind: "view", title: path.basename(doc.fileName) || "Untitled", text: doc.getText(), line, endLine, ...(doc.uri.scheme === "file" ? { path: doc.fileName } : {}) }).catch(error => console.error("Desktop file viewer failed", error));
     }, 0);
     return { document: doc, selection: new Selection(0, 0, 0, 0), revealRange: (range: Range, _type?: number) => { line = Math.max(0, Math.floor(range.start.line)); endLine = Math.max(line, Math.floor(range.end?.line ?? line)); } };
   },

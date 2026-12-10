@@ -492,6 +492,18 @@ def({
 });
 
 def({
+  name: "PresentFiles",
+  description: "Show the user the final deliverable files you produced (PDF, document, image, video, archive...) as a clickable card. Call once before your final message. List ONLY finished results, never scripts or intermediate files. Skip for ordinary code edits.",
+  parameters: {
+    type: "object",
+    properties: {
+      files: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 20, description: "Final result file paths." },
+    },
+    required: ["files"],
+  },
+});
+
+def({
   name: "WritePlan",
   description: "Write the implementation plan for the current task to a Markdown file under `.plans/`. This is the deliverable of PLAN MODE and the ONLY file you are allowed to create while in plan mode.\n\nUsage:\n- Call this exactly once, after you have finished investigating the codebase, with the complete plan as Markdown.\n- The plan should contain: a one-line goal, then an ordered list of steps where each step names the file(s) to touch and the precise change to make, plus any risks or verification steps.\n- The file is named from a slugified version of `title` (e.g. \"Add auth\" -> `.plans/add-auth.md`). Writing the same title again overwrites the previous plan.\n- After it succeeds, give the user a brief summary and tell them to switch to agent mode to execute the plan.\n- Never reply with the plan as plain text instead of calling this tool, and never end a plan-mode turn without having called it.",
   parameters: {
