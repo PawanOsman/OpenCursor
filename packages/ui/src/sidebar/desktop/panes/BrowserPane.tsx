@@ -198,6 +198,8 @@ export function BrowserPane({ expanded, visible, onExpand, onClose, request }: P
     inflight.current.delete(id);
     if (createdRef.current.has(id)) { markCreated(id, false); void api?.destroy(id).catch(() => {}); }
     dispatch({ type: "close", id, fallbackId: newViewId() });
+    // Closing the last tab closes the pane too (it reopens on a blank tab).
+    if (latest.current.tabsState.tabs.length <= 1) onClose();
   };
 
   // Native events.
