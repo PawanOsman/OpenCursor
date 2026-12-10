@@ -120,6 +120,25 @@ html[data-web] .dk-chrome { padding-right: var(--sp-4); }
 .dk-chrome-lead + .dk-titlebar {
 	padding-left: 0;
 }
+/* The title bar adapts to the width of its own column (a narrow window, or a wide sidebar), not the screen: the title keeps room and the
+   extras give way in turn, instead of every pill shrinking to a letter and an ellipsis. */
+.dk-titlebar {
+	container-type: inline-size;
+	container-name: dk-titlebar;
+}
+.dk-title { min-width: 96px; }
+.dk-pill, .dk-branch, .dk-ctx, .dk-remote { flex-shrink: 0; }
+.dk-folder-name { max-width: 140px; }
+@container dk-titlebar (max-width: 900px) {
+	.dk-folder-pill .dk-folder-name, .dk-folder-pill .dk-muted, .dk-branch span, .dk-remote-name { display: none; }
+	.dk-folder-pill { padding: 0 var(--sp-4); }
+}
+@container dk-titlebar (max-width: 680px) {
+	.dk-branch, .dk-ctx span { display: none; }
+}
+@container dk-titlebar (max-width: 520px) {
+	.dk-folder-pill, .dk-ctx { display: none; }
+}
 .dk-title {
 	flex: 0 1 auto;
 	min-width: 0;
