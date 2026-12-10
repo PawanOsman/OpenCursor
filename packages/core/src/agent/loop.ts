@@ -1112,9 +1112,9 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 		}
 
 		const stepLimit = maxSteps && maxSteps > 0 ? maxSteps : MAX_STEPS;
-		// Hard cap: even with autoContinue, never exceed this absolute maximum
-		// to prevent infinite loops (e.g. stuck in nudge echo chamber).
-		const HARD_CAP = Math.max(stepLimit, MAX_STEPS) * 2;
+		// Auto continue is the user's explicit choice to keep going: Stop, the token budget and the
+		// repeated-retrieval guard still end a stuck run, so no fixed step cap applies then.
+		const HARD_CAP = Infinity;
 		const autoOn = () => opts.isAutoContinue ? opts.isAutoContinue() : autoContinue === true;
 		const canContinueAt = (step: number) => !signal.aborted && !budgetExhausted()
 			&& step < HARD_CAP && (autoOn() || step < stepLimit);
