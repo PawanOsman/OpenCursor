@@ -48,6 +48,12 @@ export interface ToolContext {
   /** Read an archived result or transcript belonging to this conversation. */
   readContext?: (input: { id: string; start_line?: number; end_line?: number; start_column?: number; pattern?: string }) => string;
   runSubagent?: SubagentRunner;
+  /** True while the session's Ultracode switch is on (read live: turning it off mid-run blocks further workflows). */
+  ultracodeActive?: () => boolean;
+  /** Start a workflow in the background: the call returns at once, the work keeps running (also after the run ends) and its report resumes the agent. The call id doubles as the workflow id and its Stop. Undefined when the run cannot host one. */
+  launchWorkflow?: (callId: string, title: string, work: (signal: AbortSignal) => Promise<string>) => string | undefined;
+  /** Ultracode only: run one workflow agent (a foreground subagent outside the collaborator limits). Absent => the Workflow tool refuses to run. */
+  runWorkflow?: WorkflowAgentRunner;
   askUser?: QuestionAsker;
   /** Switch the active mode mid-run (used by the SwitchMode tool). */
   switchMode?: (mode: Mode) => string;
@@ -93,7 +99,21 @@ export interface SubagentOptions {
   /** Legacy input; the current runner does not support resuming/interruption. */
   interrupt?: boolean;
   fork?: boolean;
+  /** Workflow agent: foreground, outside the collaborator limit and the duplicate-task check. The runner sets `ok` when the child finished cleanly. */
+  workflow?: { ok?: boolean };
 }
+
+/** One agent spawned by a workflow script. `callId` is the synthetic card id its events and abort hook attach to. */
+export interface WorkflowAgentCall {
+  callId: string;
+  label: string;
+  phase?: string;
+  readonly: boolean;
+  model?: string;
+}
+
+/** Injected by the agent loop for Ultracode runs. Resolves with the agent's final text and whether it finished cleanly. */
+export type WorkflowAgentRunner = (prompt: string, call: WorkflowAgentCall, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }>;
 
 /** Injected by the agent loop (avoids a circular import with loop.ts). */
 export type SubagentRunner = (

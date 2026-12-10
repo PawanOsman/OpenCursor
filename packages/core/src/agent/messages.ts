@@ -262,7 +262,7 @@ export function stepsToTranscript(steps: Step[]): string {
   const out: string[] = [];
   const previousInstructions: { userInfo?: string; reminder?: string } = {};
   const keepFull = new Set([
-    "TodoWrite", "TodoRead", "Task", "AskQuestion", "SwitchMode", "WritePlan",
+    "TodoWrite", "TodoRead", "Task", "Workflow", "AskQuestion", "SwitchMode", "WritePlan",
     "StrReplace", "Write", "Delete", "EditNotebook",
   ]);
   for (const s of steps) {

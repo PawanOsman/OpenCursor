@@ -259,6 +259,44 @@ describe("viewFor", () => {
   });
 });
 
+describe("ultracode", () => {
+  it("is off by default, in unsent, started and legacy sessions", () => {
+    expect(resolve(undefined).ultracode).toBe(false);
+    expect(resolve(startedConv({ model: "m", mode: "agent" })).ultracode).toBe(false);
+    expect(resolve(startedConv(undefined)).ultracode).toBe(false);
+    expect(viewFor(resolve(undefined), globals(), { available: true }, undefined).ultracode).toBe(false);
+  });
+  it("sanitizePatch accepts only a boolean", () => {
+    expect(sanitizePatch({ ultracodeEnabled: true })).toEqual({ ultracodeEnabled: true });
+    expect(sanitizePatch({ ultracodeEnabled: "yes" })).toEqual({});
+  });
+  it("in an unsent session it goes to the transient, never to the new-chat defaults", () => {
+    const r = edit(resolve(undefined), { ultracodeEnabled: true });
+    expect(r).toMatchObject({ ok: true, target: "settings", write: {}, transient: { ultracode: true } });
+    const shown = resolve(undefined, {}, globals(), { transient: { ultracode: true } });
+    expect(shown.ultracode).toBe(true);
+    expect(viewFor(shown, globals(), { available: true }, undefined).ultracode).toBe(true);
+    const off = edit(shown, { ultracodeEnabled: false }, globals(), { transient: { ultracode: true } });
+    expect(off).toMatchObject({ ok: true, target: "settings", write: {} });
+    expect((off as any).transient.ultracode).toBeUndefined();
+  });
+  it("in a started session it is written to the session's composer and can be turned off", () => {
+    const started = resolve(startedConv({ model: "api::m", mode: "agent", startedAt: 5 }));
+    const on = edit(started, { ultracodeEnabled: true });
+    expect(on).toMatchObject({ ok: true, target: "session", composer: { ultracode: true } });
+    const again = resolve(startedConv((on as any).composer));
+    expect(again.ultracode).toBe(true);
+    const off = edit(again, { ultracodeEnabled: false });
+    expect((off as any).composer.ultracode).toBeUndefined();
+  });
+  it("the first message carries the transient value into the materialised composer", () => {
+    const unsent = resolve({ steps: [] }, {}, globals(), { transient: { ultracode: true }, forceUnstarted: true });
+    expect(unsent.ultracode).toBe(true);
+    expect(materialize(unsent, globals(), 7).ultracode).toBe(true);
+    expect(materialize(resolve(undefined), globals(), 7).ultracode).toBeUndefined();
+  });
+});
+
 describe("misc", () => {
   it("materialize copies every field and does not share references", () => {
     const r = resolve(startedConv({ startedAt: 3, teamIds: ["a"], modelOptions: { m: { e: "1" } } }));

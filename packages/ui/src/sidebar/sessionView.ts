@@ -28,6 +28,7 @@ export function applySessionPatch(view: SessionStateView, patch: SessionSettingP
     next.agentApproval = "custom";
   }
   if (patch.teamIds !== undefined) next.teamIds = patch.teamIds;
+  if (patch.ultracodeEnabled !== undefined) next.ultracode = patch.ultracodeEnabled;
   if (patch.modelOptions) {
     next.modelOptions = { ...view.modelOptions, [patch.modelOptions.modelId]: { ...view.modelOptions?.[patch.modelOptions.modelId], ...patch.modelOptions.values } };
   }

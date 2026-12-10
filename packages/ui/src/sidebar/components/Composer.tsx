@@ -21,6 +21,7 @@ import { ProviderFlyout, ProviderRow, roomyPointer, shouldGroupProviders } from 
 import { describeModel } from "../../shared/ModelSelect";
 import { getDesktopApi } from "../../shared/desktopApi";
 import { ComputerToggle } from "./ComputerToggle";
+import { UltracodeToggle } from "./UltracodeToggle";
 import type { SessionSettingPatch, SessionStateView } from "@opencursor/core/shared/sessionSettings";
 import "./composer-motion.css";
 import "./composer-editor.css";
@@ -2274,6 +2275,7 @@ export function Composer({
       <div className="composer-footer">
         <div className="composer-footer-options">
           <ModePicker mode={mode} onMode={onMode} />
+          {!editing && sessionState && onSessionSetting && <UltracodeToggle ultracode={sessionState.ultracode} mode={mode} running={isRunning} onSessionSetting={onSessionSetting} />}
           {mode === "project" && <TeamPicker teams={teams ?? []} selected={activeTeamIds ?? []} onChange={(ids) => onTeams?.(ids)} />}
         </div>
         {persona && persona.id !== "default" && <span className="composer-persona" title={persona.description}><Icon name={(persona.icon as IconName | undefined) ?? "agent"} size={13} />{persona.name}</span>}

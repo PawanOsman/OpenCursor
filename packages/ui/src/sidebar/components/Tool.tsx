@@ -21,6 +21,7 @@ import { vscode } from "../../shared/vscode";
 import type { ToolBlock, OutMessage, AssistantBlock, FileIconInfo } from "../types";
 import { ComputerShots } from "./ComputerShots";
 import { FileActions } from "./FileActions";
+import { WorkflowCard } from "./WorkflowProgress";
 
 function post(msg: OutMessage) {
   vscode.postMessage(msg);
@@ -905,6 +906,7 @@ function ToolCardInner({ block, onImplement, onOpenSubagent, awaitingApproval }:
   if (block.name === "ask_question" || block.name === "AskQuestion") return <QuestionCard block={block} />;
   if (block.name === "read_file" || block.name === "Read") return <ReadLine block={block} />;
   if (block.name === "PresentFiles") return <OutputFilesCard block={block} />;
+  if (block.name === "Workflow") return <WorkflowCard block={block} actions={{ onOpenAgent: onOpenSubagent }} />;
   if (block.name === "todo_write" || block.name === "todo_read" || block.name === "TodoWrite" || block.name === "TodoRead") return <TodoList block={block} />;
   if (block.name === "task" || block.name === "Task") return <SubagentCard block={block} onOpen={onOpenSubagent} awaitingApproval={awaitingApproval} />;
 

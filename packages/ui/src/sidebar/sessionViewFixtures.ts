@@ -18,7 +18,7 @@ const rule = () => ({ mode: "ask" as const, allowlist: [], denylist: [] });
 export const policy: ApprovalPolicy = { shell: rule(), edits: rule(), delete: rule(), mcp: rule(), web: rule(), outside: rule(), computer: rule(), conversation: rule() };
 export function view(over: Partial<SessionStateView> = {}, computer: Partial<SessionStateView["computer"]> = {}): SessionStateView {
   return {
-    started: false, model: "m1", mode: "agent", personaId: "default", approvalPolicy: policy, agentRules: agentRulesOf(policy), agentGlobalRules: agentRulesOf(policy), agentRulesCustomised: false, teamIds: [], fromDefaults: true, ...over,
+    started: false, model: "m1", mode: "agent", personaId: "default", approvalPolicy: policy, agentRules: agentRulesOf(policy), agentGlobalRules: agentRulesOf(policy), agentRulesCustomised: false, teamIds: [], ultracode: false, fromDefaults: true, ...over,
     computer: { available: true, masterEnabled: true, enabled: false, effective: false, approval: "ask", custom: customFromGlobal(DEFAULT_COMPUTER_USE), globalCustom: customFromGlobal(DEFAULT_COMPUTER_USE), customised: false, fullConfirmed: false, reconfirmFullAccess: false, ...computer },
   };
 }

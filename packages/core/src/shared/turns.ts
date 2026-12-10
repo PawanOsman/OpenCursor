@@ -12,6 +12,7 @@
 // renderer). Keep this DOM/React-free so it can run in the host.
 
 import type { ToolOutcome } from "../agent/toolOutcome";
+import { encodeWorkflowSnapshot, parseWorkflowSnapshot, workflowAgentParentId } from "./workflowSnapshot";
 
 /**
  * A small image a tool wants shown in the transcript (computer-use screenshots). `dataUrl` is a
@@ -87,6 +88,8 @@ export interface ToolBlock {
   subStatus?: "running" | "finished" | "error" | "cancelled" | "interrupted";
   /** A background subagent still working after the run that started it ended. Settling the turn leaves it running. */
   detached?: boolean;
+  /** Workflow blocks: the transcripts of the workflow's agents as synthetic Task blocks, opened from the card. They are not blocks of the chat. */
+  workflowAgents?: Record<string, ToolBlock>;
 }
 export interface TextBlock {
   kind: "text";
@@ -298,7 +301,7 @@ export function applyToBlocks(blocksIn: AssistantBlock[], ev: AgentEvent): Assis
     const i = findToolIndex(blocks, ev.callId);
     if (i < 0) return blocksIn;
     const b = blocks[i] as ToolBlock;
-    if (b.status !== "running" || b.result === ev.text) return blocksIn;
+    if ((b.status !== "running" && !(b.name === "Workflow" && openWorkflow(b))) || b.result === ev.text) return blocksIn;
     blocks[i] = { ...b, result: ev.text };
     return blocks;
   } else if (ev.type === "tool-call-completed") {
@@ -375,7 +378,31 @@ function settleTrailingTurn(turns: Turn[]): Turn[] {
 }
 
 // Apply a streaming agent event to the turns array (immutably).
+/** Events of a workflow agent go to the Workflow block that owns it, not to the transcript. Undefined when the event is not one. */
+function applyWorkflowAgentEvent(turns: Turn[], ev: AgentEvent): Turn[] | undefined {
+  if (ev.type !== "tool-call-started" && ev.type !== "tool-call-completed" && ev.type !== "subagent-event") return undefined;
+  const parentId = workflowAgentParentId(ev.callId);
+  if (!parentId) return undefined;
+  const location = findTool(turns, parentId, true);
+  if (!location || location.block.name !== "Workflow") return undefined;
+  const agents = { ...(location.block.workflowAgents ?? {}) };
+  const current: ToolBlock = agents[ev.callId] ?? { kind: "tool", callId: ev.callId, name: "Task", input: {}, status: "running", subStatus: "running" };
+  if (ev.type === "tool-call-started") agents[ev.callId] = { ...current, input: { ...current.input, ...(ev.input as object) }, startedAt: ev.startedAt ?? current.startedAt ?? Date.now() };
+  else if (ev.type === "tool-call-completed") agents[ev.callId] = { ...current, status: ev.status === "completed" ? "completed" : "error", result: ev.result, subStatus: ev.status === "completed" ? "finished" : "error" };
+  else {
+    const child = ev.event;
+    if (child.type === "run-result") return turns;
+    if (child.type === "run-status") {
+      if (child.status === "running" && current.subStatus && current.subStatus !== "running") return turns;
+      agents[ev.callId] = { ...current, subStatus: child.status === "background" ? "running" : child.status };
+    } else agents[ev.callId] = { ...current, subBlocks: applyToBlocks(current.subBlocks ?? [], child) };
+  }
+  return updateTool(turns, location, { ...location.block, workflowAgents: agents });
+}
+
 export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
+  const workflowAgent = applyWorkflowAgentEvent(turns, ev);
+  if (workflowAgent) return workflowAgent;
   const ensureAssistant = (list: Turn[]): { list: Turn[]; turn: AssistantTurn } => {
     const last = list[list.length - 1];
     if (last && last.role === "assistant") {
@@ -518,11 +545,15 @@ export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
   }
 
   if (ev.type === "tool-call-progress") {
-    const location = findTool(turns, ev.callId);
+    // A background workflow keeps reporting from turns far behind the newest one.
+    const near = findTool(turns, ev.callId);
+    const far = near ? undefined : findTool(turns, ev.callId, true);
+    const location = near ?? (far?.block.name === "Workflow" ? far : undefined);
     if (!location) return turns;
     const prev = location.block;
     // Never overwrite a settled result with a late progress frame.
-    if (prev.status !== "running" || prev.result === ev.text) return turns;
+    // A background workflow keeps updating its card after the call itself completed.
+    if ((prev.status !== "running" && !(prev.name === "Workflow" && openWorkflow(prev))) || prev.result === ev.text) return turns;
     return updateTool(turns, location, { ...prev, result: ev.text });
   }
 
@@ -593,6 +624,7 @@ export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
     for (const callId of ev.callIds) {
       const found = findTool(next, callId, true);
       if (found && found.block.subStatus === "running") next = updateTool(next, found, { ...found.block, detached: true });
+      else if (found && found.block.name === "Workflow" && openWorkflow(found.block)) next = updateTool(next, found, { ...found.block, detached: true });
     }
     return next;
   }
@@ -611,6 +643,19 @@ export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
   }
 
   return turns;
+}
+
+/** A Workflow card whose snapshot has no outcome yet: the script is still running (or its host died). */
+function openWorkflow(block: ToolBlock): boolean {
+  const snapshot = parseWorkflowSnapshot(block.result);
+  return !!snapshot && !snapshot.outcome;
+}
+
+function cancelledWorkflowResult(result: string, endedAt: number): string {
+  const snapshot = parseWorkflowSnapshot(result);
+  if (!snapshot) return result;
+  const agents = snapshot.agents.map(agent => agent.state === "running" ? { ...agent, state: "failed" as const, endedAt } : agent);
+  return encodeWorkflowSnapshot({ ...snapshot, agents, endedAt, outcome: "cancelled" }) + result.slice(result.indexOf("\n") >= 0 ? result.indexOf("\n") : result.length);
 }
 
 /** Mark every still-open tool / subagent / thinking block as cancelled or closed. */
@@ -637,6 +682,12 @@ export function forceSettleOpenWork(turns: Turn[], reason: "cancelled" | "error"
           const isTodo = b.name === "TodoWrite" || b.name === "TodoRead"
             || b.name === "todo_write" || b.name === "todo_read";
           next = { ...next, status: isTodo ? "completed" as const : "error" as const, result: b.result || (isTodo ? "(todos: cancelled)" : msg) };
+        }
+        if (b.name === "Workflow" && openWorkflow(b)) {
+          // Its host is gone (or the run was stopped): close the card instead of leaving it running forever.
+          changed = true;
+          next = { ...next, detached: undefined, result: cancelledWorkflowResult(b.result ?? "", endedAt) };
+          if (next.workflowAgents) next = { ...next, workflowAgents: Object.fromEntries(Object.entries(next.workflowAgents).map(([id, agent]) => [id, agent.status === "running" ? { ...agent, status: "error" as const, result: msg, subStatus: subSt as ToolBlock["subStatus"] } : agent])) };
         }
         const isTask = b.name === "Task" || b.name === "task";
         if (interrupted || b.subStatus === "running" || (next.status === "error" && isTask && !b.subStatus)) {

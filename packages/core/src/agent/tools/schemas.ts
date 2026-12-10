@@ -14,6 +14,7 @@ import { LANGUAGE_TOOL_SPECS } from "./languageSchemas";
 import { BROWSER_TOOL_SPECS } from "./browserSchemas";
 import { COMPUTER_TOOL_SPECS } from "./computerSchemas";
 import { BROWSER_HOST_TOOL_SPECS } from "./browserHostSchemas";
+import { WORKFLOW_TOOL_DESCRIPTION } from "../ultracode/policy";
 
 export interface ToolSpec {
   name: string;
@@ -395,6 +396,20 @@ def({
       run_in_background: { type: "boolean", description: "false (default): block until the child finishes and return its report inline — use when the next step depends on the result. true: return immediately while the child works; its report is delivered automatically, and you are resumed with it if you ended your reply meanwhile. Use true for independent subtasks that can run alongside your own work." },
     },
     required: ["description", "prompt"],
+  },
+});
+
+def({
+  name: "Workflow",
+  description: WORKFLOW_TOOL_DESCRIPTION,
+  parameters: {
+    type: "object",
+    properties: {
+      description: { type: "string", description: "A short title for this workflow, shown in the UI." },
+      script: { type: "string", description: "Plain JavaScript (not TypeScript). Must begin with export const meta = { name, description } as a pure literal. May use agent, parallel, pipeline, phase, log and args. Top-level await and return work." },
+      args: { description: "Any JSON value, passed verbatim to the script as the global args. Pass real arrays and objects, not stringified JSON." },
+    },
+    required: ["script", "description"],
   },
 });
 

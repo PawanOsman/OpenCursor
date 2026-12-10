@@ -63,6 +63,7 @@ import { remoteScopeRef, currentRemote } from "../remote/scope";
 import { allPersonas, getPersona, visiblePersonas } from "../agent/personas";
 import { pendingChanges, computeHunks } from "../stores/pendingChanges";
 import { replyNeeded } from "../shared/awaitingReply";
+import { workflowAgentParentId } from "../shared/workflowSnapshot";
 import { generateFollowUps } from "../agent/followUps";
 import { applyEvent, closeTrailingThinking, forceSettleOpenWork, parseMentionTokens, renderMentionTokens, setQuestionAnswers, turnsForStorage, turnsToTranscript, type AgentEvent as SharedAgentEvent, type Turn } from "../shared/turns";
 import { resolveFileIcon, invalidateFileIconCache } from "./fileIcons";
@@ -2001,6 +2002,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     await this._store.update(convId, { turns, steps, contextState: undefined });
   }
 
+  private _hasBackgroundWork(convId: string): boolean {
+    return (this._detached.get(convId)?.agents.size ?? 0) > 0 || detachedShells(convId).some(sh => !sh.done);
+  }
+
   /** Clears what the webview shows as follow-ups for a conversation and stops one still being worked out. */
   private _dropFollowUps(convId: string): void {
     const pending = this._followUpAborts.get(convId);
@@ -3288,7 +3293,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     let reachedLimit = false;
     const emit = (event: AgentEvent) => {
       // A subagent that outlived this run still reports into the conversation, which another run may own by now.
-      if (session.settled && event.type === "subagent-event") { this._sideEvent(convId, event); return; }
+      if (session.settled && (event.type === "subagent-event" || event.type === "tool-call-progress" || ((event.type === "tool-call-started" || event.type === "tool-call-completed") && /\.w\d+$/.test(event.callId)))) { this._sideEvent(convId, event); return; }
       if (event.type === "error") {
         SidebarProvider.log.appendLine(`[${new Date().toISOString()}] [agent] ${event.message}`);
       } else if (event.type === "retry") {
@@ -3397,7 +3402,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           );
           this._persistTurnsNow(convId, session);
         }
-        if (ev.status === "finished" && !edit?.notification && features.followUpSuggestions !== false) this._suggestFollowUps(convId, text, session.turns);
+        // Background work (workflows, subagents, commands) will report back and continue: no "what next" while it runs.
+        if (ev.status === "finished" && !edit?.notification && features.followUpSuggestions !== false && !this._hasBackgroundWork(convId)) this._suggestFollowUps(convId, text, session.turns);
         // OS notification when a run completes while the window is unfocused.
         if (ev.status === "finished" && features.notifyOnComplete !== false && !vscode.window.state.focused) {
           vscode.window.showInformationMessage("OpenCursor: Agent finished responding.");
@@ -3570,6 +3576,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         maxSteps: features.maxAgentSteps > 0 ? features.maxAgentSteps : undefined,
         autoContinue: features.autoContinue === true,
         isAutoContinue: () => this.featureStore.get().autoContinue === true,
+        // The session's Ultracode switch, read from its record at every run start (queue and auto-continue runs included). The loop gates the mode.
+        ...(sessionRun.ultracode ? { ultracode: true } : {}),
+        isUltracode: () => this._resolve(convId).ultracode === true,
         // Note: modelId (not prov.model — that's the gguf basename for llama.cpp).
         contextTokens: this._contextTokensFor(modelId, modelKind),
         modelParams: optionsToParams(overlayModelOptions(this.featureStore.optionsFor(prov.model, modelKind), sessionRun.modelOptions[modelId])),
@@ -3636,7 +3645,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         // Subagents handed to the host keep their abort handles: their cards stay stoppable.
         const kept = this._detached.get(convId)?.agents;
         for (const [id, abort] of [...session.subagentAborts]) {
-          if (kept?.has(id)) continue;
+          // A handed-over workflow keeps its agents (their ids derive from the workflow's call id).
+          if (kept?.has(id) || kept?.has(workflowAgentParentId(id) ?? "")) continue;
           try { abort(); } catch { /* ignore */ }
           session.subagentAborts.delete(id);
         }
@@ -3695,7 +3705,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     // A run that already answered and only hands its subagents over is not "Stop": those keep working and keep their prompts.
     const keptAgents = this._detached.get(convId)?.agents;
     for (const [childId, abort] of session.subagentAborts) {
-      if (keptAgents?.has(childId)) continue;
+      if (keptAgents?.has(childId) || keptAgents?.has(workflowAgentParentId(childId) ?? "")) continue;
       try { abort(); } catch { /* ignore */ }
     }
     if (!(session.settled && keptAgents?.size)) this._denyWaiting(session);

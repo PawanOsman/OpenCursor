@@ -145,6 +145,27 @@ describe("new-session defaults", () => {
     expect(host._resolve(id).computer).toEqual({ enabled: false, approval: "ask" });
   });
 
+  it("Ultracode of an unsent session never becomes a default; the first message carries it into the session", async () => {
+    desktop();
+    const { host, features, settings } = await fixture({ enabled: true });
+    await host._newConversation();
+    const defaultsBefore = settingsSnapshot(features, settings);
+    await host._applySessionSetting(null, { ultracodeEnabled: true });
+    expect(lastState(host).state.ultracode).toBe(true);
+    expect(settingsSnapshot(features, settings)).toBe(defaultsBefore);
+    const id = await sendFirst(host, "hello", { model: "api::first", mode: "agent" });
+    expect(host._store.get(id).composer.ultracode).toBe(true);
+    expect(host._resolve(id).ultracode).toBe(true);
+    expect(host._transient?.ultracode).toBeUndefined();
+    // The next new chat starts with the switch off.
+    await host._newConversation();
+    expect(lastState(host).state.ultracode).toBe(false);
+    // A started session edits its own record.
+    await host._applySessionSetting(id, { ultracodeEnabled: false });
+    expect(host._store.get(id).composer.ultracode).toBeUndefined();
+    expect(host._resolve(id).ultracode).toBe(false);
+  });
+
   it("tells the composer the session started as soon as the first message froze it", async () => {
     desktop();
     const { host } = await fixture({ enabled: true });

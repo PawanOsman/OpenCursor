@@ -57,6 +57,8 @@ export interface SessionComposerState {
   /** Per-session rules used while agentApproval is "custom" (absent = follow the global Settings > Behavior rules). */
   agentRules?: AgentRules;
   computer?: SessionComputerState;
+  /** Ultracode switch: the agent plans and runs multi-agent workflows (slower, many more tokens). Per session, never a default. */
+  ultracode?: boolean;
   /** Project-mode team selection (replaces the global activeTeamIds for this session). */
   teamIds?: string[];
   /** Selected model option values (reasoning effort, thinking, speed...) keyed by model id; overlays FeatureConfig.modelOptions. */
@@ -81,6 +83,8 @@ export interface SessionSettingPatch {
   /** Same for the Computer use Custom rules. */
   computerCustomFollowGlobal?: true;
   computerEnabled?: boolean;
+  /** Turn the session's Ultracode switch on or off (the UI warns about tokens and time before sending true). */
+  ultracodeEnabled?: boolean;
   computerApproval?: SessionComputerApproval;
   /** Sent with computerApproval "custom" when the Custom dialog was saved. */
   computerCustom?: ComputerCustomRules;
@@ -116,6 +120,8 @@ export interface SessionStateView {
   /** The effective policy for this session (what ApprovalPicker derives its preset from). */
   approvalPolicy: ApprovalPolicy;
   teamIds: string[];
+  /** The session's Ultracode switch. */
+  ultracode: boolean;
   /** Selected model option values of this session (overlay on the global model options), keyed by model id. */
   modelOptions?: Record<string, Record<string, string>>;
   /** True when the values come from the new-session defaults (nothing stored for this session yet). */
@@ -219,6 +225,7 @@ export function normalizeSessionComposer(raw: unknown): SessionComposerState {
     // Stored "full" without its confirmation can never be honoured.
     if (out.computer.approval === "full" && !out.computer.fullConfirmed) delete out.computer.approval;
   }
+  if (v.ultracode === true) out.ultracode = true;
   if (Array.isArray(v.teamIds)) out.teamIds = v.teamIds.filter((id): id is string => typeof id === "string").slice(0, 64);
   if (v.modelOptions && typeof v.modelOptions === "object" && !Array.isArray(v.modelOptions)) {
     const options: Record<string, Record<string, string>> = {};

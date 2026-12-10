@@ -45,6 +45,8 @@ export interface SessionGlobals {
 export interface SessionTransient {
   agentApproval?: AgentApprovalPreset;
   computerApproval?: "full";
+  /** Ultracode switch of the unsent session; carried into the composer by the first message, never a new-chat default. */
+  ultracode?: boolean;
 }
 
 type ConvLike = Pick<Conversation, "steps"> & Partial<Pick<Conversation, "composer" | "turns" | "queue" | "goal" | "workspaceRoot" | "archivedAt" | "personaId">>;
@@ -101,6 +103,8 @@ export interface ResolvedSession {
   agentRules?: AgentRules;
   /** undefined = legacy (follows master switch + global approval). */
   computer?: SessionComputerState;
+  /** Ultracode switch (per session; false for legacy sessions). */
+  ultracode: boolean;
   teamIds: string[];
   modelOptions: Record<string, Record<string, string>>;
 }
@@ -147,6 +151,8 @@ export function newChatFromGlobals(globals: SessionGlobals): Omit<ResolvedSessio
     // The global rules ARE the rules of a new chat; a started session snapshots its own when edited.
     agentRules: undefined,
     computer: seedComputer(globals),
+    // Never a default: a new chat always starts with Ultracode off.
+    ultracode: false,
     teamIds: globals.activeTeamIds,
     modelOptions: {},
   };
@@ -175,7 +181,7 @@ export function resolveSession(input: ResolveInput): ResolvedSession {
     let agentApproval = base.agentApproval;
     if (input.transient?.computerApproval === "full") computer = { ...computer, enabled: computer?.enabled, approval: "full", fullConfirmed: true };
     if (input.transient?.agentApproval) agentApproval = input.transient.agentApproval;
-    return { ...base, started: false, legacy: false, fromDefaults: true, agentApproval, computer, ...pick(base.model) };
+    return { ...base, started: false, legacy: false, fromDefaults: true, agentApproval, computer, ultracode: input.transient?.ultracode === true, ...pick(base.model) };
   }
   const composer = conv!.composer;
   if (composer) {
@@ -186,13 +192,14 @@ export function resolveSession(input: ResolveInput): ResolvedSession {
       // A started session never adopts rules saved to the defaults later: its own rules, else the global ones.
       agentRules: composer.agentRules,
       computer: honourFull(mergeComputer(composer.computer, { ...(base.computer ?? seedComputer(globals)), custom: undefined }), reconfirm, input.confirmedThisRun === true),
+      ultracode: composer.ultracode === true,
       teamIds: composer.teamIds ?? base.teamIds, modelOptions: composer.modelOptions ?? {},
     };
   }
   // Legacy: the last user turn tells what the chat was using; everything else follows the global settings.
   const lastUser = [...(conv!.turns ?? [])].reverse().find((turn) => turn.role === "user") as { model?: string; mode?: Mode } | undefined;
   const mode = lastUser?.mode && SESSION_MODES.includes(lastUser.mode) ? lastUser.mode : base.mode;
-  return { started: true, legacy: true, fromDefaults: false, ...pick(lastUser?.model), mode, personaId: conv!.personaId ?? globals.activePersonaId, agentApproval: undefined, agentRules: undefined, computer: undefined, teamIds: globals.activeTeamIds, modelOptions: {} };
+  return { started: true, legacy: true, fromDefaults: false, ...pick(lastUser?.model), mode, personaId: conv!.personaId ?? globals.activePersonaId, agentApproval: undefined, agentRules: undefined, computer: undefined, ultracode: false, teamIds: globals.activeTeamIds, modelOptions: {} };
 }
 
 /** All fields of a resolved session as a stored composer record (what the first edit / the first message writes). */
@@ -207,6 +214,7 @@ export function materialize(resolved: ResolvedSession, globals: SessionGlobals, 
     agentApproval,
     ...(agentRules ? { agentRules: structuredClone(agentRules) } : {}),
     computer: { enabled: computer.enabled === true, approval: computer.approval ?? "ask", ...(computer.approval === "full" && computer.fullConfirmed ? { fullConfirmed: true } : {}), ...(computer.custom ? { custom: structuredClone(computer.custom) } : {}) },
+    ...(resolved.ultracode ? { ultracode: true } : {}),
     teamIds: [...resolved.teamIds],
     ...(Object.keys(resolved.modelOptions).length ? { modelOptions: structuredClone(resolved.modelOptions) } : {}),
     ...(startedAt ? { startedAt } : {}),
@@ -267,6 +275,7 @@ export function sanitizePatch(raw: unknown): SessionSettingPatch {
   if (v.computerCustomFollowGlobal === true && !out.computerCustom) out.computerCustomFollowGlobal = true;
   if (typeof v.computerEnabled === "boolean") out.computerEnabled = v.computerEnabled;
   if (typeof v.computerApproval === "string" && (SESSION_COMPUTER_APPROVALS as readonly string[]).includes(v.computerApproval)) out.computerApproval = v.computerApproval as SessionComputerApproval;
+  if (typeof v.ultracodeEnabled === "boolean") out.ultracodeEnabled = v.ultracodeEnabled;
   if (v.computerFullConfirmed === true) out.computerFullConfirmed = true;
   if (v.computerMasterConfirmed === true) out.computerMasterConfirmed = true;
   if (Array.isArray(v.teamIds)) out.teamIds = v.teamIds.filter((id): id is string => typeof id === "string" && id.length <= 256).slice(0, 64);
@@ -353,6 +362,8 @@ export function applyPatch(ctx: PatchContext, patchIn: SessionSettingPatch, opts
     if (touched.agentRules) write.agentRules = touched.agentRules;
     if (touched.modelOptions) write.modelOptions = Object.entries(touched.modelOptions).map(([modelId, values]) => ({ modelId, values }));
     if (patch.computerApproval !== undefined) delete transient.computerApproval;
+    // Ultracode lasts for this unsent session only: it is carried into the composer by the first message, never written to the defaults.
+    if (patch.ultracodeEnabled !== undefined) { if (patch.ultracodeEnabled) transient = { ...transient, ultracode: true }; else delete transient.ultracode; }
     if (touched.agentApproval !== undefined) {
       delete transient.agentApproval;
       // Agent Full access has no confirmation dialog, so it never becomes a default: it lasts for this unsent session only.
@@ -383,6 +394,8 @@ export function applyPatch(ctx: PatchContext, patchIn: SessionSettingPatch, opts
   if (touched.teamIds !== undefined) next.teamIds = touched.teamIds;
   if (touched.agentApproval !== undefined) next.agentApproval = touched.agentApproval;
   if (touched.modelOptions) next.modelOptions = { ...(next.modelOptions ?? {}), ...touched.modelOptions };
+  if (patch.ultracodeEnabled === true) next.ultracode = true;
+  else if (patch.ultracodeEnabled === false) delete next.ultracode;
   if (Object.keys(computerTouched).length) {
     const merged = { ...next.computer, ...computerTouched };
     if (clearComputerCustom) delete merged.custom;
@@ -419,6 +432,7 @@ export function viewFor(resolved: ResolvedSession, globals: SessionGlobals, host
     agentRulesCustomised: !!resolved.agentRules,
     approvalPolicy: buildApprovalPolicy(globals.approvalPolicy, resolved.agentApproval, approval, resolved.agentRules),
     teamIds: resolved.teamIds,
+    ultracode: resolved.ultracode === true,
     ...(Object.keys(resolved.modelOptions).length ? { modelOptions: resolved.modelOptions } : {}),
     fromDefaults: resolved.fromDefaults,
     computer: {

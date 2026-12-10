@@ -65,6 +65,7 @@ import { disposeBrowserSession } from "./tools/browser";
 import { getComputerHost } from "./computer/registry";
 import { getBrowserHost } from "./browser/registry";
 import { browserPrompt } from "./browser/prompt";
+import { ultracodePolicy, ultracodeReminder } from "./ultracode/policy";
 import { endComputerRun } from "./computer/runState";
 import { escapeNotificationText, wrapNotification } from "./notificationText";
 import { sharedDisplays } from "./tools/computerViews";
@@ -86,7 +87,12 @@ const PROJECT_REMINDER =
 	"Plan the project with TodoWrite, then delegate each unit of work to the right team member with the Task tool " +
 	'(run_in_background=true, subagent_type set to the member name), batching independent launches with at most four active tasks and avoiding duplicate running work.\n</reminder>';
 
+
 const MAX_STEPS = 200;
+/** Workflows of one conversation running at the same time (a further launch is refused until one ends). */
+const MAX_PARALLEL_WORKFLOWS = 8;
+/** Workflow agents running at once across every workflow of a run. */
+const MAX_WORKFLOW_AGENTS = 12;
 
 /** Logical CPUs, read once (availableParallelism is absent on very old runtimes). */
 const CPU_COUNT = Math.max(1, typeof availableParallelism === "function" ? availableParallelism() : 4);
@@ -169,6 +175,7 @@ function archivedTranscript(steps: Step[]): string {
  */
 const VERBOSE_TOOL_DESCRIPTIONS = new Set([
 	"Task",
+	"Workflow",
 	"Rg",
 	"Shell",
 	"AwaitShell",
@@ -387,6 +394,8 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 	let mode = opts.mode;
 	const initialToolNames = new Set(chatOnly ? [] : toolsForMode(opts.mode).map(t => t.schema.function.name));
 	const inheritedReadOnly = opts.mode === "ask" || opts.mode === "plan";
+	// Ultracode: the Workflow tool and its policy exist only for top-level runs (any mode) whose session switch is on.
+	const workflowOffered = !chatOnly && !isSubagent && opts.ultracode === true && !(opts.unavailableTools ?? []).includes("Workflow");
 	const webSearchEnabled = opts.enableWebSearch;
 	const webFetchEnabled = opts.enableWebFetch;
 	const changeOwner = opts.changeOwner;
@@ -522,7 +531,8 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 					type: "tool-call-started",
 					callId,
 					name: "Task",
-					input: { model: subModel },
+					// A workflow agent is opened from its Workflow card, so it announces itself in full.
+					input: taskOpts?.workflow ? { description: taskOpts.description, prompt: clip(subPrompt, 1500), model: subModel, readonly: subReadonly } : { model: subModel },
 				});
 			}
 			// Attach any provided files to the subagent prompt as context.
@@ -530,12 +540,13 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 				subPrompt = `${subPrompt}\n\n<attached_files>\n${taskOpts.fileAttachments.join("\n")}\n</attached_files>`;
 			}
 			const taskKey = createHash("sha256").update(JSON.stringify([subPrompt.trim(), subModel, subReadonly, subagentName])).digest("hex");
-			const duplicate = background.findActive(taskKey);
+			// Workflow agents are neither collaborators nor deduplicated: a script legitimately runs identical prompts side by side.
+			const duplicate = taskOpts?.workflow ? undefined : background.findActive(taskKey);
 			if (duplicate) return `Task ${duplicate} is already running. Its result will be delivered automatically; continue independent work.`;
-			if (activeAgents.size >= background.limit) return `error: ${background.limit} collaborators are already running. Continue independent work or wait for a result.`;
+			if (!taskOpts?.workflow && activeAgents.size >= background.limit) return `error: ${background.limit} collaborators are already running. Continue independent work or wait for a result.`;
 			const childId = resumed?.id ?? callId ?? `task_${Date.now()}_${++childSequence}`;
 			const collaborator: Collaborator = resumed ?? { id: childId, title: taskOpts?.description || subagentName || "subagent", type: subagentName, model: subModel, readonly: subReadonly, status: "running", history: taskOpts?.fork ? structuredClone(persistedHistory) : [], mailbox: [], updatedAt: Date.now() };
-			if (!resumed) collaborators.push(collaborator);
+			if (!resumed && !taskOpts?.workflow) collaborators.push(collaborator);
 			collaborator.status = "running"; collaborator.model = subModel; collaborator.readonly = subReadonly;
 			const parentRequests = persistedHistory.filter((s): s is Extract<Step, { kind: "user" }> => s.kind === "user" && !s.synthetic && !s.notification).map((s, i) => `User request ${i + 1}:\n${s.text}`).join("\n\n");
 			const parentSummary = history.find(s => s.kind === "user" && s.synthetic && s.text.startsWith("Earlier conversation summary"));
@@ -574,7 +585,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 				budgetExhausted,
 				onGoalStatus: status => { if (status !== "active" && status !== "complete") childPauseReason = `paused: ${status}`; },
 				drainSteering: () => collaborator.mailbox.splice(0).map(message => `Parent agent message:\n${message}`),
-				onMessageParent: (message) => {
+				onMessageParent: taskOpts?.workflow ? undefined : (message) => {
 					if (handedOver) { opts.detached?.message({ id: childId, title: collaborator.title, text: message }); return; }
 					parentInbox.push({ id: childId, title: collaborator.title, text: message });
 					wakeParked?.();
@@ -624,8 +635,24 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 				collaborator.status = childAC.signal.aborted || childPauseReason ? "interrupted" : childError ? "failed" : "completed";
 				collaborator.result = childReport(); collaborator.updatedAt = Date.now(); activeAgents.delete(childId);
 			});
-			activeAgents.set(childId, { abort: childAC, promise: runP });
+			if (!taskOpts?.workflow) activeAgents.set(childId, { abort: childAC, promise: runP });
 			void onHook?.("subagentStart", { subagent: collaborator.title, id: childId });
+			if (taskOpts?.workflow) {
+				// Workflow agents are always foreground: settle the synthetic card and report ok/failed to the script.
+				try { await runP; }
+				catch (e) { if (!childAC.signal.aborted && !parentSig.aborted) { logError("workflow.agent", e, { callId }); childError = childError || (e instanceof Error ? e.message : String(e)); } }
+				finally {
+					releaseAbort();
+					parentSig.removeEventListener("abort", onParentAbort);
+					onHook?.("subagentStop", { subagent: collaborator.title });
+				}
+				const cancelled = childAC.signal.aborted || parentSig.aborted;
+				const text = cancelled ? "(subagent cancelled)" : childReport();
+				const clean = !cancelled && !childError && !childPauseReason && !!finalText;
+				taskOpts.workflow.ok = clean;
+				if (callId) emit({ type: "tool-call-completed", callId, name: "Task", status: clean ? "completed" : "error", result: text });
+				return text;
+			}
 			// Background subagents return immediately; they keep streaming via emit.
 			if (taskOpts?.runInBackground) {
 				const title = taskOpts.description || subagentName || "subagent";
@@ -653,6 +680,50 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 			}
 			if (childAC.signal.aborted || parentSig.aborted) return "(subagent cancelled)";
 			return `Collaborator ${childId}:\n${childReport()}`;
+		};
+		const workflowIds = new Set<string>();
+		// One pool for the agents of every workflow of this run, so several workflows at once cannot flood the host.
+		const workflowPool = (() => {
+			let free = MAX_WORKFLOW_AGENTS;
+			const waiting: Array<() => void> = [];
+			return {
+				acquire: (sig?: AbortSignal) => new Promise<void>((resolve, reject) => {
+					if (sig?.aborted) { reject(new Error("aborted")); return; }
+					const take = () => { sig?.removeEventListener("abort", leave); free--; resolve(); };
+					const leave = () => { const at = waiting.indexOf(take); if (at >= 0) waiting.splice(at, 1); reject(new Error("aborted")); };
+					if (free > 0) take(); else { waiting.push(take); sig?.addEventListener("abort", leave, { once: true }); }
+				}),
+				release: () => { free++; waiting.shift()?.(); },
+			};
+		})();
+		if (workflowOffered) toolCtx.launchWorkflow = (callId, title, work) => {
+			if (workflowIds.size >= MAX_PARALLEL_WORKFLOWS) return undefined;
+			const childAC = new AbortController();
+			const onParentAbort = () => childAC.abort();
+			if (signal.aborted) onParentAbort(); else signal.addEventListener("abort", onParentAbort, { once: true });
+			const releaseAbort = registerReleasable(registerSubagentAbort, callId, () => childAC.abort());
+			workflowIds.add(callId);
+			const promise = work(childAC.signal).finally(() => {
+				releaseAbort();
+				signal.removeEventListener("abort", onParentAbort);
+				workflowIds.delete(callId);
+				activeAgents.delete(callId);
+			});
+			activeAgents.set(callId, { abort: childAC, promise: promise.then(() => undefined, () => undefined) });
+			background.add(callId, "workflow:" + callId, title, promise, () => childAC.abort());
+			launchedInBackground.set(callId, { title, abort: childAC, promise: promise.catch(error => "(workflow failed: " + (error instanceof Error ? error.message : String(error)) + ")") });
+			return callId;
+		};
+		toolCtx.ultracodeActive = () => workflowOffered && (opts.isUltracode ? opts.isUltracode() : true);
+		if (workflowOffered) toolCtx.runWorkflow = async (workflowPrompt, call, workflowSignal) => {
+			if (!toolCtx.ultracodeActive!()) return { ok: false, text: "Ultracode was turned off: no further workflow agents run." };
+			const settled: { ok?: boolean } = {};
+			await workflowPool.acquire(workflowSignal);
+			try {
+				if (!toolCtx.ultracodeActive!()) return { ok: false, text: "Ultracode was turned off: no further workflow agents run." };
+				const text = await toolCtx.runSubagent!(workflowPrompt, call.readonly, undefined, workflowSignal, call.callId, { model: call.model, description: call.label, workflow: settled });
+				return { ok: settled.ok === true, text };
+			} finally { workflowPool.release(); }
 		};
 		toolCtx.agentControl = async (request, controlSignal) => {
 			if (request.action === "list") return JSON.stringify(collaborators.map(({ history: _history, mailbox, ...agent }) => ({ ...agent, queuedMessages: mailbox.length })));
@@ -724,7 +795,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 		? '\n\nConnected MCP tool schemas are available on demand. Use ReadContext {"id":"mcp","pattern":"keyword"} to search the tool catalog, or omit pattern to browse. Read a returned schema archive id to enable that tool, then call it normally. Only agent/debug modes may execute MCP tools.'
 		: "") + (deferredBuiltins?.isDeferred
 		? '\n\nOptional built-in tools for browser verification, language services, collaborators, verification evidence, goals and interactive input are available on demand. Search ReadContext {"id":"tools","pattern":"keyword"}, then read a returned schema archive id to load its parameters. The capability inventory lists available names. Loading schemas never expands mode or host permissions.'
-		: "") + (lastComputerPrompt = computerSection()) + (browserOffered ? browserPrompt() : "");
+		: "") + (lastComputerPrompt = computerSection()) + (browserOffered ? browserPrompt() : "") + (workflowOffered ? ultracodePolicy(mode) : "");
 	let system = makeSystem();
 
 	const disabledToolNames = new Set<string>(opts.unavailableTools ?? []);
@@ -753,6 +824,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 		// Prevent unbounded recursion of subagents.
 		disabledToolNames.add("Task");
 	}
+	if (!workflowOffered) disabledToolNames.add("Workflow");
 	if (!toolCtx.messageParent) disabledToolNames.add("MessageParent");
 	if (!toolCtx.conversations) for (const name of ["ListConversations", "SendConversationMessage"]) disabledToolNames.add(name);
 	// Computer use exists for the model only when the desktop host offers it, the user enabled it, and the run
@@ -872,7 +944,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 	if (!opts.forceCompact) pushHistory({ kind: "user", text: prompt,
 		...(opts.promptNotification ? { notification: opts.promptNotification } : {}),
 		attachments: attachments?.length ? attachments.map(a => ({ ...a })) : undefined,
-		context: snapshotUserContext({ ...cursorCtx, timestamp: runTimestamp, reminder: mode === "multitask" ? MULTITASK_REMINDER : mode === "project" ? PROJECT_REMINDER : undefined }, previousContext?.kind === "user" ? previousContext.context : undefined),
+		context: snapshotUserContext({ ...cursorCtx, timestamp: runTimestamp, reminder: [mode === "multitask" ? MULTITASK_REMINDER : mode === "project" ? PROJECT_REMINDER : undefined, workflowOffered ? ultracodeReminder(mode) : undefined].filter(Boolean).join("\n") || undefined }, previousContext?.kind === "user" ? previousContext.context : undefined),
 	});
 	if (!opts.forceCompact && previousContext?.kind === "user" && previousContext.context) {
 		if (previousContext.context.userInfo !== cursorCtx.userInfo) {

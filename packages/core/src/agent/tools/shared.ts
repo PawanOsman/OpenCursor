@@ -80,8 +80,8 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
 };
 /** Default when a tool has no explicit entry. */
 export const DEFAULT_TOOL_TIMEOUT_MS = 120_000;
-/** Tools that manage their own lifetime. Task has no outer budget — nested tools already time out. */
-export const NO_TOOL_TIMEOUT = new Set(["AskQuestion", "Task"]);
+/** Tools that manage their own lifetime. Task and Workflow have no outer budget — nested tools already time out. */
+export const NO_TOOL_TIMEOUT = new Set(["AskQuestion", "Task", "Workflow"]);
 
 /** Built-in defaults in seconds (for settings UI). */
 export const DEFAULT_TOOL_TIMEOUTS_SEC: Record<string, number> = Object.fromEntries(

@@ -87,44 +87,12 @@ describe("interrupted subagents", () => {
   });
 });
 
-describe("messaging a subagent from its tab", () => {
-  const field = () => container.querySelector<HTMLInputElement>('input[aria-label="Message to Investigator"]')!;
-  const type = (value: string) => act(() => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    setter.call(field(), value);
-    field().dispatchEvent(new Event("input", { bubbles: true }));
-  });
-
-  it("sends the text on Enter and clears the box", async () => {
+describe("a subagent's tab", () => {
+  it("has no message box: subagents and the agent talk to each other through tools, the user does not write to them", async () => {
     await mount(task("running", { detached: true }));
     await openCard();
-    expect(field()).toBeTruthy();
-    type("  Focus on the parser  ");
-    post.mockClear();
-    act(() => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    expect(post).toHaveBeenCalledWith({ type: "messageSubagent", convId: "A", callId: "w1", text: "Focus on the parser" });
-    expect(field().value).toBe("");
-  });
-
-  it("sends with the Send button, which is disabled while empty", async () => {
-    await mount(task("running", { detached: true }));
-    await openCard();
-    const send = () => container.querySelector<HTMLButtonElement>(".subagent-composer-send")!;
-    expect(send().disabled).toBe(true);
-    type("hello");
-    post.mockClear();
-    act(() => send().click());
-    expect(post).toHaveBeenCalledWith({ type: "messageSubagent", convId: "A", callId: "w1", text: "hello" });
-  });
-
-  it("is hidden once the subagent finished or was stopped", async () => {
-    for (const status of ["finished", "cancelled", "error"]) {
-      await mount(task(status));
-      await openCard();
-      expect(container.querySelector(".subagent-view")).toBeTruthy();
-      expect(container.querySelector(".subagent-composer")).toBeNull();
-      await act(async () => root.unmount());
-      root = createRoot(container);
-    }
+    expect(container.querySelector(".subagent-view")).toBeTruthy();
+    expect(container.querySelector(".subagent-composer")).toBeNull();
+    expect(container.querySelector('input[aria-label="Message to Investigator"]')).toBeNull();
   });
 });

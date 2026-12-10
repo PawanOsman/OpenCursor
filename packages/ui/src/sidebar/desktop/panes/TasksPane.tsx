@@ -21,7 +21,7 @@ import { deriveTasks, formatElapsed, groupTasks, TASK_KIND_LABEL, TASK_STATUS_LA
 
 type Cleared = Record<string, string[]>;
 const MAX_CONVERSATIONS = 50;
-const MAX_IDS = 200;
+const MAX_IDS = 2000;
 const isCleared = (value: unknown): value is Cleared =>
   !!value && typeof value === "object" && !Array.isArray(value)
   && Object.values(value as Record<string, unknown>).every(ids => Array.isArray(ids) && ids.every(id => typeof id === "string"));
@@ -73,7 +73,7 @@ export function TasksPane({ expanded, onExpand, onClose }: PaneProps) {
 
   const clearFinished = () => setCleared(prev => {
     const next: Cleared = { ...prev };
-    const ids = [...new Set([...(next[conversationKey] ?? []), ...finished.map(task => task.callId)])].slice(-MAX_IDS);
+    const ids = [...new Set([...(next[conversationKey] ?? []), ...[...finished].reverse().map(task => task.callId)])].slice(-MAX_IDS);
     delete next[conversationKey];
     next[conversationKey] = ids; // re-insert last so the oldest conversations are evicted first
     const keys = Object.keys(next);

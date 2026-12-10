@@ -23,7 +23,8 @@ describe("production tool mode restrictions", () => {
     for (const name of ["WritePlan", "Write", "StrReplace", "Delete", "EditNotebook", "Shell"]) {
       expect(names).not.toContain(name);
     }
-    expect(tools.every((tool) => !tool.mutating)).toBe(true);
+    // Workflow is mode-agnostic: its agents inherit the read-only mode, so it is the one mutating-flagged tool Ask offers.
+    expect(tools.filter((tool) => tool.mutating).map((tool) => tool.schema.function.name)).toEqual(["Workflow"]);
   });
 
   it.each(["multitask", "project"] as const)("excludes WritePlan from the %s coordinator", (mode) => {
@@ -45,7 +46,7 @@ describe("production tool mode restrictions", () => {
 
     expect(names).toContain("Read");
     expect(names).toContain("WritePlan");
-    expect(tools.filter((tool) => tool.mutating)).toEqual([TOOLS.WritePlan]);
+    expect(tools.filter((tool) => tool.mutating)).toEqual([TOOLS.WritePlan, TOOLS.Workflow]);
     for (const name of ["Write", "StrReplace", "Delete", "EditNotebook", "Shell"]) {
       expect(names).not.toContain(name);
     }

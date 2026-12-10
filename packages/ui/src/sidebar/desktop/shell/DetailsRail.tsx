@@ -13,6 +13,8 @@ import { Icon } from "../../../shared/icons";
 import type { DesktopEnvironment, DesktopSessionData, DockController } from "../types";
 import { deriveTasks, formatElapsed } from "../panes/tasksModel";
 import { folderName } from "./shellUtils";
+import { workflowsOf, workflowTotals } from "../../workflowModel";
+import { WorkflowDock } from "../../components/WorkflowDock";
 
 /** Running subagents and commands of the conversation, plus detached commands that outlive the run that started them. */
 function BackgroundCard({ session, controller }: { session: DesktopSessionData; controller: DockController }) {
@@ -65,6 +67,20 @@ function BackgroundCard({ session, controller }: { session: DesktopSessionData; 
   );
 }
 
+/** Every Ultracode workflow of the conversation, several at once. Absent until a workflow ran. */
+function WorkflowsCard({ session }: { session: DesktopSessionData }) {
+  const views = React.useMemo(() => workflowsOf(session.turns), [session.turns]);
+  const { actions } = session;
+  if (!views.length) return null;
+  const running = workflowTotals(views).running;
+  return (
+    <Card title={views.length > 1 ? "Workflows" : "Workflow"} aside={running > 0 ? <span className="dk-chip">{running} running</span> : undefined}>
+      <WorkflowDock views={views} onStop={actions.stopTask}
+        actions={{ onOpenAgent: actions.openSubagent, onStopAgent: actions.stopTask }} />
+    </Card>
+  );
+}
+
 function Card({ title, aside, children, defaultOpen = true }: { title: string; aside?: React.ReactNode; children?: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = React.useState(defaultOpen);
   return (
@@ -106,6 +122,7 @@ export function DetailsRail({ environment, session, controller, onChooseFolder }
       <Card title="Context" aside={<span className="dk-meter" aria-label={`${pct}% of the context window used`}><span>{pct}%</span><span className="dk-bar"><span style={{ width: `${pct}%` }} /></span></span>}>
         <div className="dk-muted">{Math.round(usedTokens / 100) / 10}k of {Math.round(contextTotal / 1000)}k tokens</div>
       </Card>
+      <WorkflowsCard session={session} />
       <BackgroundCard session={session} controller={controller} />
       <Card title="Changes">
         {pendingChanges.length === 0

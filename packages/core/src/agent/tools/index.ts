@@ -23,6 +23,7 @@ import { listAgentsTool, sendAgentMessageTool, followupAgentTool, interruptAgent
 import { callMcpToolTool, fetchMcpResourceTool, listMcpResourcesTool } from "./mcp";
 import { readContextTool } from "./context";
 import { goToDefinitionTool, findReferencesTool, workspaceSymbolsTool, renamePreviewTool } from "./language";
+import { workflowTool } from "./ultracode";
 import { runChecksTool, verificationTool, getGoalTool, updateGoalTool } from "./workflow";
 
 // Public surface re-exported so the rest of the app keeps importing from "./tools".
@@ -95,6 +96,7 @@ export const TOOLS: Record<string, Tool> = {
   FetchMcpResource: fetchMcpResourceTool,
   ListMcpResources: listMcpResourcesTool,
   SwitchMode: switchModeTool,
+  Workflow: workflowTool,
 };
 
 // Mutating tools (loop uses these for approval gating / serialized execution).
@@ -119,6 +121,9 @@ export function toolsForMode(mode: Mode): Tool[] {
   return Object.entries(TOOLS)
     .filter(([name, t]) => {
       if (name === "WritePlan") return PLAN_WRITE_MODES.has(mode);
+      // Ultracode workflows run in every mode: their agents inherit the mode (read-only in ask and plan, full tools elsewhere);
+      // the loop only offers the tool when the session switch is on.
+      if (name === "Workflow") return true;
       // Project mode is a team lead: same coordinator restrictions as multitask.
       if (mode === "multitask" || mode === "project") return MULTITASK_TOOLS.has(name);
       // ask + plan are read-only: no mutating tools. agent/debug: everything.

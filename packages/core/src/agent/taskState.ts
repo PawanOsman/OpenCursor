@@ -90,6 +90,8 @@ function noteFor(name: string, input: unknown, ok: boolean, output: string): str
 			return `plan written${o.title ? `: ${String(o.title).slice(0, 60)}` : ""}`;
 		case "Task":
 			return `subagent ${String(o.subagent_type || "generalPurpose")} → ${firstLine(output, 90)}`;
+		case "Workflow":
+			return `workflow ${String(o.description || "").slice(0, 60)} → ${firstLine(output, 90)}`;
 		case "TodoWrite":
 			return "todos updated";
 		case "SwitchMode":

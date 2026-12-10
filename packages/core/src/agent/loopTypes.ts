@@ -79,6 +79,10 @@ export interface RunAgentOptions {
 	maxSteps?: number;
 	/** Keep going past the step limit instead of pausing. */
 	autoContinue?: boolean;
+	/** Ultracode switch of the session: the run gets the Workflow tool and the orchestration policy (top-level agent/debug runs only). */
+	ultracode?: boolean;
+	/** Live view of the switch: turning Ultracode off mid-run stops any further Workflow call and any further workflow agent at once (wins over `ultracode`). */
+	isUltracode?: () => boolean;
 	/** Live view of the Auto Continue setting, so turning it on mid-run applies at once (wins over `autoContinue`). */
 	isAutoContinue?: () => boolean;
 	/** Model context window (tokens). History is trimmed to fit, reserving maxTokens for the reply. */

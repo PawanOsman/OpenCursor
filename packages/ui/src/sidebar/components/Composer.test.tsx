@@ -655,6 +655,25 @@ it("renders the Computer use chip next to the approval chip only with session st
   expect(chip()).toBeNull();
 });
 
+it("renders the Ultracode switch in the footer next to the mode picker, only with session state and not while editing", async () => {
+  const { view, policy } = await import("../sessionViewFixtures");
+  const onSessionSetting = vi.fn();
+  const sw = () => container.querySelector<HTMLButtonElement>('.composer-footer [role="switch"]');
+  act(() => root.render(<Composer {...props} approvalPolicy={policy} />));
+  expect(sw()).toBeNull();
+  act(() => root.render(<Composer {...props} approvalPolicy={policy} sessionState={view()} onSessionSetting={onSessionSetting} />));
+  expect(sw()!.getAttribute("aria-label")).toBe("Ultracode");
+  expect(sw()!.disabled).toBe(false);
+  act(() => sw()!.click());
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Turn on Ultracode?");
+  act(() => document.querySelector<HTMLElement>("[data-confirm]")!.click());
+  expect(onSessionSetting).toHaveBeenCalledWith({ ultracodeEnabled: true });
+  act(() => root.render(<Composer {...props} mode="ask" approvalPolicy={policy} sessionState={view({ mode: "ask" })} onSessionSetting={onSessionSetting} />));
+  expect(sw()!.disabled).toBe(false);
+  act(() => root.render(<Composer {...props} editing approvalPolicy={policy} sessionState={view()} onSessionSetting={onSessionSetting} />));
+  expect(sw()).toBeNull();
+});
+
 it("leaves in-app reorder drags alone (no preventDefault, no drop overlay) while file drags still get handled", async () => {
   const { REORDER_MIME } = await import("../../shared/dragKinds");
   act(() => root.render(<Composer {...props} />));

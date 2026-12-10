@@ -646,6 +646,9 @@ function parentTaskCallId(turns: Turn[], nestedCallId: string): string | undefin
   for (const t of turns) {
     if (t.role !== "assistant") continue;
     for (const b of t.blocks) {
+      if (b.kind === "tool" && b.workflowAgents) {
+        for (const agent of Object.values(b.workflowAgents)) for (const sb of agent.subBlocks ?? []) if (sb.kind === "tool" && sb.callId === nestedCallId) return b.callId;
+      }
       if (b.kind !== "tool" || (b.name !== "Task" && b.name !== "task")) continue;
       for (const sb of b.subBlocks ?? []) {
         if (sb.kind === "tool" && sb.callId === nestedCallId) return b.callId;
@@ -653,6 +656,20 @@ function parentTaskCallId(turns: Turn[], nestedCallId: string): string | undefin
     }
   }
   return undefined;
+}
+
+/** Card to show the approval of a tool call that belongs to no visible block: the newest Workflow that still runs. */
+function workflowCardFor(turns: Turn[], callId: string): string | undefined {
+  let newest: string | undefined;
+  for (const t of turns) {
+    if (t.role !== "assistant") continue;
+    for (const b of t.blocks) {
+      if (b.kind !== "tool") continue;
+      if (b.callId === callId) return undefined;
+      if (b.name === "Workflow" && b.status !== "error" && !/\"outcome\"/.test((b.result ?? "").split("\n")[0])) newest = b.callId;
+    }
+  }
+  return newest;
 }
 
 /** Per-conversation "Allow editing model output" state for the visible chat. */
@@ -767,26 +784,6 @@ const AssistantContent = React.memo(function AssistantContent({ turn, turnIndex,
     status={phase ? <div className="phase-row"><ThinkingStatus text={phase} /></div> : undefined} />;
 });
 
-const MAX_SUBAGENT_MESSAGE = 8 * 1024;
-/** One-line composer at the bottom of a working subagent's transcript: the user writes to the subagent itself. */
-function SubagentComposer({ block, convId, title }: { block: import("./types").ToolBlock; convId?: string; title: string }) {
-  const [text, setText] = React.useState("");
-  const send = () => {
-    const body = text.trim().slice(0, MAX_SUBAGENT_MESSAGE);
-    if (!body) return;
-    post({ type: "messageSubagent", convId, callId: block.callId, ...(block.input?.resume ? { agentId: String(block.input.resume) } : {}), text: body });
-    setText("");
-  };
-  return (
-    <div className="subagent-composer">
-      <input type="text" value={text} maxLength={MAX_SUBAGENT_MESSAGE} placeholder="Message this subagent…" aria-label={`Message to ${title}`}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); } }} />
-      <button type="button" className="subagent-composer-send" disabled={!text.trim()} onClick={send}>Send</button>
-    </div>
-  );
-}
-
 function SubagentChat({
   block,
   approvals,
@@ -886,7 +883,6 @@ function SubagentChat({
           <button type="button" className="sub-resume" onClick={() => post({ type: "resumeSubagent", convId, callId: block.callId, ...(block.input?.resume ? { agentId: String(block.input.resume) } : {}) })}>Resume</button>
         </div>
       )}
-      {running && <SubagentComposer block={block} convId={convId} title={String(block.input?.description || subName || "Subagent")} />}
       </TaskActivityContext.Provider>
     </div>
   );
@@ -2097,6 +2093,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       if (t.role !== "assistant") continue;
       for (const b of t.blocks) {
         if (b.kind === "tool" && b.callId === callId) return b;
+        if (b.kind === "tool" && b.workflowAgents?.[callId]) return b.workflowAgents[callId];
       }
     }
     return undefined;
@@ -2117,7 +2114,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     const m: Record<string, ApprovalRequestInfo[]> = {};
     for (const r of activeApprovals) {
       if (!r.callId) continue;
-      const parent = parentTaskCallId(turns, r.callId);
+      // A workflow's agents have no card: their approvals show on the newest running Workflow card.
+      const parent = parentTaskCallId(turns, r.callId) ?? workflowCardFor(turns, r.callId);
       if (!parent) continue;
       (m[parent] ??= []).push(r);
     }

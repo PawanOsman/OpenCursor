@@ -1,0 +1,102 @@
+/*
+ * Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+ *
+ * This file is part of OpenCursor — AI coding agent chat inside VS Code.
+ * https://github.com/PawanOsman/OpenCursor
+ *
+ * Licensed under the MIT License. See LICENSE file in the project root.
+ */
+
+// Session details rail section for Ultracode: every workflow of the conversation, several at once. One compact row per
+// workflow (state, stages as a segmented strip, elapsed, stop), expandable to its stages and agents.
+import * as React from "react";
+import { workflowStages } from "@opencursor/core/shared/workflowSnapshot";
+import { Icon } from "../../shared/icons";
+import { formatElapsed } from "../desktop/panes/tasksModel";
+import { orderWorkflows, workflowState, workflowTotals, type WorkflowView } from "../workflowModel";
+import { StageStrip, useTicker, WORKFLOW_STATE_LABEL, WorkflowProgress, workflowTitle, type WorkflowAgentActions } from "./WorkflowProgress";
+
+const FINISHED_VISIBLE = 3;
+
+function StateIcon({ state }: { state: ReturnType<typeof workflowState> }) {
+  if (state === "running") return <span className="status-spinner" aria-hidden="true" />;
+  if (state === "completed") return <Icon name="check" size={13} className="wf-ok" />;
+  if (state === "failed") return <Icon name="close" size={13} className="wf-fail" />;
+  return <Icon name="stop" size={11} className="wf-wait" />;
+}
+
+function WorkflowRow({ view, now, open, onToggle, onStop, actions }: {
+  view: WorkflowView; now: number; open: boolean; onToggle(): void; onStop?(callId: string): void; actions: WorkflowAgentActions;
+}) {
+  const { snapshot, block } = view;
+  const state = workflowState(view);
+  const stages = React.useMemo(() => snapshot ? workflowStages(snapshot) : [], [snapshot]);
+  const doneStages = stages.filter(stage => stage.status === "done").length;
+  const active = stages.find(stage => stage.status === "running");
+  const runningAgents = snapshot?.agents.filter(agent => agent.state === "running").length ?? 0;
+  const elapsed = snapshot ? formatElapsed((snapshot.endedAt ?? now) - snapshot.startedAt) : "";
+  const name = workflowTitle(view);
+  return (
+    <li className={`wfd-item is-${state}`}>
+      <div className="wfd-head">
+        <button type="button" className="wfd-toggle" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${name}`} onClick={onToggle}>
+          <Icon name={open ? "chevD" : "chevR"} size={10} />
+          <StateIcon state={state} />
+          <span className="wfd-name dk-ellipsis" title={snapshot?.description ?? name}>{name}</span>
+        </button>
+        <span className="wfd-meta">{stages.length ? `${doneStages}/${stages.length}` : ""}</span>
+        <span className="wf-time">{elapsed}</span>
+        {state === "running" && onStop && <button type="button" className="dk-stop" title="Stop this workflow" aria-label={`Stop ${name}`} onClick={() => onStop(block.callId)}><Icon name="stop" size={11} /></button>}
+      </div>
+      {snapshot && <StageStrip stages={stages} />}
+      {snapshot && !open && (
+        <div className="wfd-sub dk-ellipsis">
+          {state === "running"
+            ? `${active?.title ?? snapshot.current ?? "Starting"}${runningAgents ? ` · ${runningAgents} agent${runningAgents === 1 ? "" : "s"} running` : ""}`
+            : snapshot.error ?? `${WORKFLOW_STATE_LABEL[state]} · ${snapshot.agents.length} agent${snapshot.agents.length === 1 ? "" : "s"}`}
+        </div>
+      )}
+      {open && snapshot && <WorkflowProgress snapshot={snapshot} running={view.running} callId={block.callId} compact actions={actions} />}
+      {!snapshot && <div className="wfd-sub">{view.running ? "Starting…" : "No progress recorded."}</div>}
+    </li>
+  );
+}
+
+/** All workflows of the conversation, running ones first; finished ones collapse to the latest few. */
+export function WorkflowDock({ views, onStop, actions }: { views: readonly WorkflowView[]; onStop?(callId: string): void; actions: WorkflowAgentActions }) {
+  const ordered = React.useMemo(() => orderWorkflows(views), [views]);
+  const totals = React.useMemo(() => workflowTotals(views), [views]);
+  const now = useTicker(totals.running > 0);
+  const [opened, setOpened] = React.useState<ReadonlySet<string>>(new Set());
+  const [closed, setClosed] = React.useState<ReadonlySet<string>>(new Set());
+  const [cleared, setCleared] = React.useState<ReadonlySet<string>>(new Set());
+  const [showAll, setShowAll] = React.useState(false);
+  const visible = ordered.filter(view => view.running || !cleared.has(view.block.callId));
+  const finished = visible.filter(view => !view.running);
+  const shown = showAll ? visible : visible.filter(view => view.running || finished.indexOf(view) < FINISHED_VISIBLE);
+  const single = visible.length === 1;
+  // A lone workflow shows its stages open; with several, rows stay compact until expanded.
+  const isOpen = (view: WorkflowView) => opened.has(view.block.callId) || single && !closed.has(view.block.callId);
+  const toggle = (view: WorkflowView) => {
+    const id = view.block.callId;
+    const next = !isOpen(view);
+    setOpened(prev => { const set = new Set(prev); if (next) set.add(id); else set.delete(id); return set; });
+    setClosed(prev => { const set = new Set(prev); if (next) set.delete(id); else set.add(id); return set; });
+  };
+  return (
+    <div className="wfd">
+      {totals.running > 0 || totals.agentsOk + totals.agentsFailed > 0 ? (
+        <div className="wfd-totals" aria-label="Workflow totals">
+          <span title="Agents running now">{totals.agentsRunning} running</span>
+          <span title="Agents finished" className="wf-ok">{totals.agentsOk} done</span>
+          {totals.agentsFailed > 0 && <span title="Agents failed" className="wf-fail">{totals.agentsFailed} failed</span>}
+          {finished.length > 0 && <button type="button" className="wfd-clear" onClick={() => setCleared(new Set([...cleared, ...finished.map(view => view.block.callId)]))}>Clear finished</button>}
+        </div>
+      ) : null}
+      <ul className="wfd-list">
+        {shown.map(view => <WorkflowRow key={view.block.callId} view={view} now={now} open={isOpen(view)} onToggle={() => toggle(view)} onStop={onStop} actions={actions} />)}
+      </ul>
+      {!showAll && visible.length > shown.length && <button type="button" className="wfd-more" onClick={() => setShowAll(true)}>Show {visible.length - shown.length} more</button>}
+    </div>
+  );
+}
