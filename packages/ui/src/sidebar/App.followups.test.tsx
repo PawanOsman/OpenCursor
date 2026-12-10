@@ -74,4 +74,12 @@ describe("follow-up offer", () => {
     expect(buttons()).toHaveLength(0);
     expect(composerProps.suggestedPrompt).toBeUndefined();
   });
+
+  it("keeps the open conversation's messages when a session list leaves it out", () => {
+    expect(container.querySelector(".chat-messages")?.textContent).toContain("Done.");
+    // At startup the list arrives in parts while the other folders load.
+    message({ type: "conversations", list: [{ id: "B", title: "Other", updatedAt: 1 }], activeId: "A" });
+    message({ type: "conversations", list: [{ id: "A", title: "Task A", updatedAt: 2 }, { id: "B", title: "Other", updatedAt: 1 }], activeId: "A" });
+    expect(container.querySelector(".chat-messages")?.textContent).toContain("Done.");
+  });
 });

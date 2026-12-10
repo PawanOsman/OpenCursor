@@ -1145,6 +1145,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   const [personas, setPersonas] = React.useState<PersonaInfo[]>([]);
   const [personaId, setPersonaId] = React.useState("default");
   const [hasProviders, setHasProviders] = React.useState(true);
+  // False until the host sends the first state: before that the window knows neither the open conversation nor its messages.
+  const [booted, setBooted] = React.useState(false);
   const [teams, setTeams] = React.useState<TeamInfo[]>([]);
   const [activeTeamIds, setActiveTeamIds] = React.useState<string[]>([]);
   const [uiPrefs, setUiPrefs] = React.useState<{ chatTextSize: string; submitWithCtrlEnter: boolean; maxTabCount: number; completionSound: boolean; perTabDrafts: boolean; motion?: MotionPreference; appearance?: "system" | "light" | "dark"; hardwareAcceleration?: boolean; checkForUpdates?: boolean; accentColor?: string }>({ chatTextSize: "default", submitWithCtrlEnter: false, maxTabCount: 0, completionSound: false, perTabDrafts: false, motion: "full" });
@@ -1277,9 +1279,11 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   // The host supplies a fresh transcript whenever a conversation is selected.
   // Keep only the visible chat and live background runs instead of retaining
   // every transcript (including attachments and tool output) ever opened.
+  // The conversation the host just named (activeIdRef, set as its message arrives) is kept too: a render that commits before the
+  // activeId state catches up would otherwise delete the transcript that was just received, leaving the selected chat empty.
   React.useEffect(() => {
     for (const [id, session] of sessionsRef.current) {
-      if (id !== (activeId ?? "") && !session.running) sessionsRef.current.delete(id);
+      if (id !== (activeId ?? "") && id !== (activeIdRef.current ?? "") && !session.running) sessionsRef.current.delete(id);
     }
   });
   // Whether the view is pinned to the bottom. Starts true; flips off ONLY on an
@@ -1603,6 +1607,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       const msg = event.data;
       switch (msg.type) {
         case "initialState":
+          setBooted(true);
           setWorkspaceRoot(msg.workspaceRoot);
           if (msg.folders) setFolders(msg.folders);
           if (msg.folderId !== undefined) setCurrentFolderId(msg.folderId);
@@ -1737,9 +1742,12 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
           if (msg.groupOrder) setGroupOrder(msg.groupOrder);
           folderStateRef.current = { folders: msg.folders ?? folderStateRef.current.folders, conversations: msg.list || [], running: msg.runningConvIds ?? [] };
           { const ids = new Set((msg.list || []).map((c: ConversationSummary) => c.id));
-            setOpenTabs((t) => t.filter((id) => id === "" || ids.has(id)));
+            // The open conversation stays even when a list leaves it out: lists arrive in parts while the other folders load at
+            // startup, and dropping its messages here left the selected conversation showing an empty new chat.
+            const open = activeIdRef.current;
+            setOpenTabs((t) => t.filter((id) => id === "" || id === open || ids.has(id)));
             // Keep the "" pending session (brand-new chat awaiting its id).
-            for (const k of [...sessionsRef.current.keys()]) if (k !== "" && !ids.has(k)) sessionsRef.current.delete(k);
+            for (const k of [...sessionsRef.current.keys()]) if (k !== "" && k !== open && !ids.has(k)) sessionsRef.current.delete(k);
           }
           if (msg.activeId) setOpenTabs((t) => t.includes(msg.activeId!) ? t : [...t, msg.activeId!]);
           markRunning(msg.runningConvIds);
@@ -2434,11 +2442,13 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
         onReview={(target) => post({ type: "startReview", target })}
         onSteer={(text) => { if (activeId) post({ type: "steerMessage", convId: activeId, text }); }} />}
 
-      <div className={"chat-messages" + (!subBlock && hasProviders && turns.length === 0 ? " is-empty" : "")} data-running={isRunning} ref={scrollRef} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation">
+      <div className={"chat-messages" + (booted && !subBlock && hasProviders && turns.length === 0 ? " is-empty" : "")} data-running={isRunning} ref={scrollRef} onScroll={onScroll} tabIndex={0} role="region" aria-label="Conversation">
         <TaskActivityContext.Provider value={isRunning}>
         <LatestComputerCall.Provider value={latestComputerCall}>
         <ModelOutputEditContext.Provider value={outputEdit}>
-        {subBlock ? (
+        {!booted ? (
+          <div className="boot-loading" role="status" aria-live="polite"><span className="boot-spinner" aria-hidden="true" />Loading your conversation…</div>
+        ) : subBlock ? (
           <SubagentChat block={subBlock} approvals={approvalsByCall} convId={activeId} />
         ) : !hasProviders ? (
           <div className="setup-screen">
@@ -2560,7 +2570,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
         </TaskActivityContext.Provider>
       </div>
 
-      <div className="bottom-stack" style={hasProviders && !subBlock ? undefined : { display: "none" }}>
+      <div className="bottom-stack" style={hasProviders && !subBlock ? undefined : { display: "none" }} {...(booted ? {} : { inert: true, "aria-busy": true })} data-booting={booted ? undefined : "true"}>
         {!following && turns.length > 0 && (
           <button className="scroll-bottom-btn" title="Scroll to bottom" onClick={scrollToBottom}>
             <Icon name="chevD" size={14} />

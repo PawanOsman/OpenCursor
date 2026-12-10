@@ -180,14 +180,23 @@ export class RemoteRuntime extends EventEmitter {
 		const bin = await this.getBinary();
 		const entries = scanConfigHosts({ configPath: this.effConfig });
 		const sig = configSignature({ configPath: this.effConfig });
-		const config: SshHostSummary[] = await Promise.all(entries.map(async (e): Promise<SshHostSummary> => {
+		// One `ssh -G` at a time, with a pause between: starting a process blocks the host's main thread (about 0.3 s each on Windows,
+		// measured), so starting one per host at once froze the window for seconds at startup.
+		const config: SshHostSummary[] = [];
+		const describe = async (e: (typeof entries)[number]): Promise<SshHostSummary> => {
 			const base: SshHostSummary = { id: `cfg:${e.alias}`, source: "config", alias: e.alias, sourceFile: e.sourceFile, line: e.line, ...(e.system ? { system: true } : {}) };
 			if (!bin) return base;
 			try {
 				const r = await resolveHost(e.alias, { ssh: bin.path, configPath: this.effConfig, sig, env: this.init.extraEnv });
 				return { ...base, hostName: r.hostName, user: r.user, port: r.port, proxyJump: r.proxyJump, identityFile: r.identityFiles[0], ...(r.strictHostKeyChecking === "no" ? { warn: "StrictHostKeyChecking is off in your config" } : {}) };
 			} catch { return base; }
-		}));
+		};
+		for (const e of entries) {
+			const started = Date.now();
+			config.push(await describe(e));
+			// A cached answer starts no process and needs no pause.
+			if (bin && Date.now() - started > 20) await new Promise<void>((resolve) => setTimeout(resolve, 150));
+		}
 		return { config, saved: this.hostStore.list() };
 	}
 

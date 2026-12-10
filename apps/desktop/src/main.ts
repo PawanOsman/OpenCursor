@@ -76,6 +76,7 @@ import { runExtensibilitySmoke } from "./extensibilitySmoke";
 import { runMenusSmoke } from "./menusSmoke";
 import { forbiddenDebugSwitch, setPackaged, smokeEnabled } from "./smokeMode";
 import { initTrustedExecutables, trustedExe } from "./trustedExe";
+import { readGitBranch } from "./gitBranch";
 import { describeError, installProcessGuards } from "./processGuards";
 import { LAYOUT_EXPRESSION, runComputerSmoke, runDesktopSmoke, runFoldersSmoke, runNoFolderSmoke, runPromptSmoke, runSettingsSmoke, startMockProvider } from "./smoke";
 import { applyDataRoot, resolveDataRoot, currentDataRoot, relaunchOptions } from "./dataRoot";
@@ -182,13 +183,8 @@ let branch: string | undefined;
 const state = (): DesktopState => ({ workspace, branch, elevated, platform: process.platform });
 
 /** Current branch of the working folder; undefined outside a Git checkout. */
-async function detectBranch(root: string | undefined): Promise<string | undefined> {
-  if (!root) return undefined;
-  try {
-    const { stdout } = await exec(trustedExe("git"), ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { windowsHide: true, timeout: 5000 });
-    const name = stdout.trim();
-    return name && name !== "HEAD" ? name : undefined;
-  } catch { return undefined; }
+function detectBranch(root: string | undefined): Promise<string | undefined> {
+  return readGitBranch(root);
 }
 
 function windowTitle(): string {

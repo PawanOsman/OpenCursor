@@ -5964,3 +5964,8 @@ a, a:hover, a:focus { text-decoration: none; }
 .follow-up-btn.primary { background: var(--brand, var(--accent, #6d28d9)); border-color: transparent; color: var(--on-brand, #fff); }
 .follow-up-btn.primary:hover { filter: brightness(1.1); }
 .follow-up-btn:focus-visible { outline: 2px solid var(--control-focus-border, currentColor); outline-offset: 1px; }
+
+.boot-loading { display: flex; align-items: center; justify-content: center; gap: var(--sp-4); height: 100%; color: var(--fg-dim); font-size: var(--fs-base); }
+.boot-spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--fg-dim); border-radius: 50%; animation: boot-spin 0.8s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+.bottom-stack[data-booting="true"] { opacity: 0.5; pointer-events: none; }

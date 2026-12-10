@@ -48,7 +48,14 @@ export function useRemoteWorkspaces(onOpened?: () => void, onHostTerminal?: (hos
   const refresh = React.useCallback(() => {
     void api?.ssh?.hosts().then(setSnapshot).catch(() => {});
   }, [api]);
-  React.useEffect(() => { refresh(); }, [refresh]);
+  // Not during startup: listing hosts starts ssh processes in the host, which makes the window stutter while it is still loading.
+  React.useEffect(() => {
+    // A window that just opened waits until it is 4 s old; later mounts (and pages without idle scheduling) ask at once.
+    const wait = typeof window.requestIdleCallback === "function" ? Math.max(0, 4000 - performance.now()) : 0;
+    if (!wait) { refresh(); return; }
+    const timer = setTimeout(refresh, wait);
+    return () => clearTimeout(timer);
+  }, [refresh]);
   React.useEffect(() => api?.ssh?.onStatus(({ hostId, state }) => setSnapshot(current => current && { ...current, status: { ...current.status, [hostId]: state } })), [api]);
 
   const open = (hostId: string, folder?: string) => {

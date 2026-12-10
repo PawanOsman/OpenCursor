@@ -26,6 +26,8 @@ import {
 
 /** Rows shown per folder before "Show N more". */
 export const FOLDER_ROWS = 8;
+/** Rows a date group (Recents) draws before "Show more": drawing every session of every folder at once froze the window while the list filled in. */
+export const RECENT_ROWS = 30;
 
 export interface SidebarProps {
   conversations: ConversationSummary[];
@@ -335,10 +337,11 @@ export function Sidebar(props: SidebarProps) {
         {groups.map(group => {
           const closed = prefs.collapsed.includes(group.key);
           const folder = group.folder;
-          // Long folders show the first top-level rows only, plus the one holding the open session when it lies further down.
+          // Long groups show the first top-level rows only, plus the one holding the open session when it lies further down.
           const activeIndex = group.items.findIndex(c => c.id === activeId || (!!activeId && descendantIds(group.children, c.id).includes(activeId)));
-          const limited = !!folder && !showAll.has(group.key) && group.items.length > FOLDER_ROWS;
-          const shownItems = limited ? [...group.items.slice(0, FOLDER_ROWS), ...(activeIndex >= FOLDER_ROWS ? [group.items[activeIndex]] : [])] : group.items;
+          const rowLimit = folder ? FOLDER_ROWS : RECENT_ROWS;
+          const limited = group.key !== "pinned" && !showAll.has(group.key) && group.items.length > rowLimit;
+          const shownItems = limited ? [...group.items.slice(0, rowLimit), ...(activeIndex >= rowLimit ? [group.items[activeIndex]] : [])] : group.items;
           const rows: TreeRow[] = flattenRows(shownItems, group.children, closedForks, runningIds, activeId);
           const toggle = () => set({ collapsed: toggleCollapsed(prefs.collapsed, group.key) });
           return (
