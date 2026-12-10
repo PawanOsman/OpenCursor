@@ -46,6 +46,10 @@ async function build() {
     // Mermaid and KaTeX load on demand (lazy-mermaid.js, lazy-katex.js/.css beside renderer.js) instead of living in renderer.js.
     ...lazyVendorBuilds.map(lazy => esbuild.build({ ...lazy, outdir: 'dist', bundle: true, platform: 'browser', format: 'iife', define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff2': 'dataurl', '.woff': 'empty', '.ttf': 'empty' }, minify: true })),
   ]);
+  // PDF preview: pdf.js (worker included) loads on demand (the built-in Chromium viewer does not render inside the app's frames).
+  await Promise.all([
+    esbuild.build({ entryPoints: { 'pdf-lib': 'src/pdfLib.ts' }, outdir: 'dist', bundle: true, platform: 'browser', format: 'iife', globalName: '__ocPdf', minify: true }),
+  ]);
   await fs.copyFile('src/index.html', 'dist/index.html');
   await fs.copyFile('src/theme.css', 'dist/theme.css');
   await fs.copyFile('../vscode/media/icon.png', 'dist/icon.png');

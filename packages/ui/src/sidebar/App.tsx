@@ -2535,7 +2535,23 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
                   </RenderBoundary>
                 )
               )}
-
+              {gi === all.length - 1 && !isRunning && activeId && followUps[activeId]?.question && (() => {
+                const offer = followUps[activeId].question!;
+                // Part of the conversation, right after the reply it follows: the question with its two answers inline.
+                return (
+                  <div className="follow-up-inline" role="group" aria-label="Suggested follow-up">
+                    <div className="follow-up-text">{offer.text}</div>
+                    <div className="follow-up-buttons">
+                      {offer.options.map((option, optionIndex) => (
+                        <button key={optionIndex} type="button" className={"follow-up-btn" + (optionIndex === 0 ? " primary" : "")} title={option.message}
+                          onClick={() => sendNow(activeIdRef.current, option.message, undefined, selectedModel, mode)}>
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           ))
         )}
@@ -2553,20 +2569,6 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
         {orphanApprovals.map((r) => (
           <ApprovalCard key={r.requestId} request={r} />
         ))}
-        {!isRunning && activeId && followUps[activeId]?.question && (() => {
-          const offer = followUps[activeId].question!;
-          return (
-            <div className="question-card follow-up" role="group" aria-label="Suggested follow-up">
-              <div className="qc-question">{offer.text}</div>
-              {offer.options.map((option, optionIndex) => (
-                <button key={optionIndex} className="qc-option" title={option.message}
-                  onClick={() => sendNow(activeIdRef.current, option.message, undefined, selectedModel, mode)}>
-                  <span className="qc-key">{optionIndex === 0 ? "A" : "B"}</span><span>{option.label}</span>
-                </button>
-              ))}
-            </div>
-          );
-        })()}
         {status.error && (
           <div className="status" style={{ padding: "0 14px" }}>
             <span className="error">{status.text}</span>

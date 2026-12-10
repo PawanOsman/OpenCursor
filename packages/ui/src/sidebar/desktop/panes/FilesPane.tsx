@@ -11,6 +11,7 @@
 // quick find by name ("?text" searches inside files), and a read-only viewer with
 // preview/pinned tabs. Everything goes through window.desktop.fs; the main
 // process keeps every path inside the folder.
+import { PdfFrame } from "../../components/PdfFrame";
 import * as React from "react";
 import { DESKTOP_LIMITS, errorCode, errorText, getDesktopApi, previewMimeFor, type FsFindResult, type FsReadResult } from "../../../shared/desktopApi";
 import { Icon } from "../../../shared/icons";
@@ -472,7 +473,7 @@ function ViewerBody({ viewer, active, prefs, jump, onReveal, onCloseTab }: {
       <div className="dk-files-image" data-kind={result.preview.mime.split("/")[0]}>
         {result.preview.mime.startsWith("video/") ? <video src={result.preview.dataUrl} controls preload="metadata" aria-label={baseName(viewer.path)} />
           : result.preview.mime.startsWith("audio/") ? <audio src={result.preview.dataUrl} controls preload="metadata" aria-label={baseName(viewer.path)} />
-          : result.preview.mime === "application/pdf" ? <iframe className="dk-files-pdf" src={result.preview.dataUrl} title={baseName(viewer.path)} />
+          : result.preview.mime === "application/pdf" ? <PdfFrame className="dk-files-pdf" dataUrl={result.preview.dataUrl} title={baseName(viewer.path)} />
           : <img src={result.preview.dataUrl} alt={baseName(viewer.path)} />}
         <div className="dk-muted">{result.preview.mime} &middot; {formatBytes(result.size)} &middot; <button type="button" className="dk-chip" onClick={() => onReveal(viewer.path)}>Show in file manager</button></div>
       </div>

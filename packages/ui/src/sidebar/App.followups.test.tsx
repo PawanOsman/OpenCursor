@@ -42,19 +42,19 @@ beforeEach(async () => {
   vi.resetModules();
   const { App } = await import("./App");
   await act(async () => root.render(<App desktop={{ environment: { workspace: "C:\proj", branch: "main" }, onChooseFolder: vi.fn(), ui }} />));
-  message({ type: "initialState", activeId: "A", mode: "agent", selectedModel: "api::model-A", turns: [{ role: "user", text: "Task A" }, { role: "assistant", blocks: [{ kind: "text", text: "Done." }], startedAt: 1, endedAt: 2 }], runningConvIds: [], personas: [], activePersonaId: "default" });
+  message({ type: "initialState", hasProviders: true, activeId: "A", mode: "agent", selectedModel: "api::model-A", turns: [{ role: "user", text: "Task A" }, { role: "assistant", blocks: [{ kind: "text", text: "Done." }], startedAt: 1, endedAt: 2 }], runningConvIds: [], personas: [], activePersonaId: "default" });
   message({ type: "conversations", list: [{ id: "A", title: "Task A", updatedAt: 2 }], activeId: "A" });
   vi.mocked(vscode.postMessage).mockClear();
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); delete document.documentElement.dataset.host; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const buttons = () => [...container.querySelectorAll<HTMLButtonElement>(".question-card.follow-up .qc-option")];
+const buttons = () => [...container.querySelectorAll<HTMLButtonElement>(".follow-up-inline .follow-up-btn")];
 
 describe("follow-up offer", () => {
   it("shows the question with its two options and sends the pressed option's message", () => {
     message({ type: "followUps", convId: "A", question: offer, suggestedPrompt: null });
-    expect(container.querySelector(".question-card.follow-up .qc-question")?.textContent).toBe(offer.text);
-    expect(buttons().map((b) => b.textContent)).toEqual(["ARun tests", "BNot now"]);
+    expect(container.querySelector(".follow-up-inline .follow-up-text")?.textContent).toBe(offer.text);
+    expect(buttons().map((b) => b.textContent)).toEqual(["Run tests", "Not now"]);
     act(() => buttons()[0].click());
     expect(vscode.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "sendMessage", convId: "A", text: "Yes, run the full test suite and fix what fails." }));
     // The offer is used up once an answer goes out.

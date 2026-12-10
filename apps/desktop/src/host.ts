@@ -228,6 +228,8 @@ export const workspace = {
   async openTextDocument(value: Uri | string | { content?: string; language?: string }) {
     const uri = value instanceof Uri ? value : typeof value === "string" ? Uri.file(value) : Uri.from({ scheme: "untitled", path: `/${randomUUID()}` });
     const provider = virtualDocuments.get(uri.scheme);
+    // Media and PDFs are shown by the viewer from the file itself (showTextDocument); no text is read here.
+    if (uri.scheme === "file" && !provider) { const mime = previewMimeFor(uri.fsPath); if (mime && mime !== "image/svg+xml") return new DesktopDocument(uri, ""); }
     if (uri.scheme === "file" && !provider && (await fs.stat(uri.fsPath)).size > 8 * 1024 * 1024) throw new Error("The desktop file viewer supports files up to 8 MiB.");
     const text = typeof value === "object" && !(value instanceof Uri) ? value.content ?? "" : provider ? await provider.provideTextDocumentContent(uri) : await fs.readFile(uri.fsPath, "utf8");
     return new DesktopDocument(uri, text);
@@ -388,15 +390,17 @@ export const window = {
   },
   async showTextDocument(value: DesktopDocument | Uri, _options?: unknown) {
     // Images, video, audio, PDFs and other binary files are shown as such, not as garbled text.
-    if (value instanceof Uri && value.scheme === "file") {
-      const shown = await describeBinaryFile(value.fsPath);
+    // The sidebar passes an already-opened document, so the file is identified by its uri either way.
+    const fileUri = value instanceof Uri ? value : value.uri;
+    if (fileUri.scheme === "file") {
+      const shown = await describeBinaryFile(fileUri.fsPath);
       if (shown) {
         const prompts = options?.prompts;
         setTimeout(() => {
-          if (!prompts?.canPrompt()) { console.info(`[viewer] ${path.basename(value.fsPath)} was not shown: no window is available`); return; }
-          void prompts.prompt({ kind: "view", title: path.basename(value.fsPath), text: "", path: value.fsPath, ...shown }).catch(error => console.error("Desktop file viewer failed", error));
+          if (!prompts?.canPrompt()) { console.info(`[viewer] ${path.basename(fileUri.fsPath)} was not shown: no window is available`); return; }
+          void prompts.prompt({ kind: "view", title: path.basename(fileUri.fsPath), text: "", path: fileUri.fsPath, ...shown }).catch(error => console.error("Desktop file viewer failed", error));
         }, 0);
-        return { document: new DesktopDocument(value, ""), selection: new Selection(0, 0, 0, 0), revealRange: (_range: Range, _type?: number) => {} };
+        return { document: new DesktopDocument(fileUri, ""), selection: new Selection(0, 0, 0, 0), revealRange: (_range: Range, _type?: number) => {} };
       }
     }
     const doc = value instanceof Uri ? await workspace.openTextDocument(value) : value;

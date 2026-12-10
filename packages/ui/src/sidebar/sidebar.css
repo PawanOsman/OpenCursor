@@ -5937,3 +5937,30 @@ body { --row-fill: color-mix(in oklab, var(--fg) 3%, transparent); }
 .question-card .qc-foot { padding: 0 var(--sp-3); }
 
 a, a:hover, a:focus { text-decoration: none; }
+
+.follow-up-inline {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-3);
+	margin: var(--sp-4) 0 var(--sp-2);
+	padding: var(--sp-4) var(--sp-5);
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg, var(--r-md));
+	background: var(--surface-1);
+}
+.follow-up-text { font-size: var(--fs-base); font-weight: 600; color: var(--fg); }
+.follow-up-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.follow-up-btn {
+	font: inherit;
+	font-size: var(--fs-base);
+	padding: 5px 14px;
+	color: var(--fg);
+	cursor: pointer;
+	border: 1px solid var(--line);
+	border-radius: 999px;
+	background: var(--surface-2, var(--surface-1));
+}
+.follow-up-btn:hover { background: var(--surface-3, var(--surface-2)); }
+.follow-up-btn.primary { background: var(--brand, var(--accent, #6d28d9)); border-color: transparent; color: var(--on-brand, #fff); }
+.follow-up-btn.primary:hover { filter: brightness(1.1); }
+.follow-up-btn:focus-visible { outline: 2px solid var(--control-focus-border, currentColor); outline-offset: 1px; }

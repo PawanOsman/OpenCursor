@@ -228,6 +228,9 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
+      pdfjs-dist:
+        specifier: 5.4.296
+        version: 5.4.296
       react:
         specifier: ^19.2.7
         version: 19.2.7

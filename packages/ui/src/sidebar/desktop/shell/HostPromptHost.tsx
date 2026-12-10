@@ -11,6 +11,7 @@
 // Input boxes, pick lists, confirmations and the read-only text viewer are modal dialogs over the chat, shown one at a
 // time. The Settings dialog has its own host (settings/panels/HostPromptHost.tsx) for questions asked while it is open;
 // both speak the protocol in shared/hostPrompt.ts.
+import { PdfFrame } from "../../components/PdfFrame";
 import * as React from "react";
 import { DESKTOP_LIMITS, getDesktopApi, type DesktopPromptApi } from "../../../shared/desktopApi";
 import { HOST_PROMPT_LIMITS, confirmDefaultIndex, confirmTitle, isDestructiveLabel, parseQuestionMessage, type HostQuestionMessage } from "../../../shared/hostPrompt";
@@ -202,7 +203,7 @@ export function TextViewer({ question, done }: { question: Of<"view">; done(): v
     {isMedia ? <div className="dk-viewer-media" data-dialog-autofocus tabIndex={0}>
       {question.media!.mime.startsWith("video/") ? <video src={question.media!.dataUrl} controls preload="metadata" aria-label={question.title} />
         : question.media!.mime.startsWith("audio/") ? <audio src={question.media!.dataUrl} controls preload="metadata" aria-label={question.title} />
-        : question.media!.mime === "application/pdf" ? <iframe title={question.title} src={question.media!.dataUrl} />
+        : question.media!.mime === "application/pdf" ? <PdfFrame title={question.title} dataUrl={question.media!.dataUrl} />
         : <img src={question.media!.dataUrl} alt={question.title} />}
     </div> : isBinary ? <div className="dk-viewer-media dk-viewer-binary" data-dialog-autofocus tabIndex={0}>
       <div>This file can&rsquo;t be previewed here{question.size !== undefined && question.size > DESKTOP_LIMITS.fsPreviewBytes ? " because it is too large" : ""}.</div>
