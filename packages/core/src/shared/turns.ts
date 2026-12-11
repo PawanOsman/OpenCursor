@@ -12,7 +12,7 @@
 // renderer). Keep this DOM/React-free so it can run in the host.
 
 import type { ToolOutcome } from "../agent/toolOutcome";
-import { encodeWorkflowSnapshot, parseWorkflowSnapshot, workflowAgentParentId } from "./workflowSnapshot";
+import { encodeWorkflowSnapshot, mergeWorkflowResult, parseWorkflowSnapshot, workflowAgentParentId } from "./workflowSnapshot";
 
 /**
  * A small image a tool wants shown in the transcript (computer-use screenshots). `dataUrl` is a
@@ -302,13 +302,14 @@ export function applyToBlocks(blocksIn: AssistantBlock[], ev: AgentEvent): Assis
     if (i < 0) return blocksIn;
     const b = blocks[i] as ToolBlock;
     if ((b.status !== "running" && !(b.name === "Workflow" && openWorkflow(b))) || b.result === ev.text) return blocksIn;
+    if (b.name === "Workflow" && mergeWorkflowResult(b.result, ev.text) !== ev.text) return blocksIn;
     blocks[i] = { ...b, result: ev.text };
     return blocks;
   } else if (ev.type === "tool-call-completed") {
     const i = findToolIndex(blocks, ev.callId);
     if (i < 0) return blocksIn;
     const b = blocks[i] as ToolBlock;
-    blocks[i] = { ...b, status: ev.status, result: ev.result, diff: ev.diff, startLine: ev.startLine, endLine: ev.endLine, outcome: ev.outcome ?? b.outcome, shots: ev.shots ?? b.shots };
+    blocks[i] = { ...b, status: ev.status, result: b.name === "Workflow" ? mergeWorkflowResult(b.result, ev.result) : ev.result, diff: ev.diff, startLine: ev.startLine, endLine: ev.endLine, outcome: ev.outcome ?? b.outcome, shots: ev.shots ?? b.shots };
     return blocks;
   } else if (ev.type === "retry") {
     const note: ErrorBlock = { kind: "error", message: ev.error, retrying: { attempt: ev.attempt, max: ev.max } };
@@ -554,6 +555,8 @@ export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
     // Never overwrite a settled result with a late progress frame.
     // A background workflow keeps updating its card after the call itself completed.
     if ((prev.status !== "running" && !(prev.name === "Workflow" && openWorkflow(prev))) || prev.result === ev.text) return turns;
+    // An older snapshot that arrives late never replaces a newer one.
+    if (prev.name === "Workflow" && mergeWorkflowResult(prev.result, ev.text) !== ev.text) return turns;
     return updateTool(turns, location, { ...prev, result: ev.text });
   }
 
@@ -576,7 +579,8 @@ export function applyEvent(turns: Turn[], ev: AgentEvent): Turn[] {
         : {
             ...b,
             status: ev.status,
-            result: ev.result,
+            // A workflow's progress can be ahead of the result the call itself returned.
+            result: b.name === "Workflow" ? mergeWorkflowResult(b.result, ev.result) : ev.result,
             diff: ev.diff,
             startLine: ev.startLine,
             endLine: ev.endLine,

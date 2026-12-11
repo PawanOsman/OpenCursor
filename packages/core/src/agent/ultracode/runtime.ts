@@ -211,6 +211,17 @@ export function parseWorkflowScript(script: string): { meta: WorkflowMeta; body:
   return { meta, body };
 }
 
+/** Why the script body does not compile (with its line), or undefined when it does. Nothing is run. */
+export function checkWorkflowSyntax(body: string): string | undefined {
+  try {
+    new vm.Script("(async function () {\n" + body + "\n})", { filename: "workflow.js", lineOffset: -1 });
+    return undefined;
+  } catch (error) {
+    const line = /workflow\.js:(\d+)/.exec(String((error as { stack?: string } | undefined)?.stack ?? ""))?.[1];
+    return (error instanceof Error ? error.message : String(error)) + (line ? " (line " + line + ")" : "") + ".";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Structured answers
 // ---------------------------------------------------------------------------

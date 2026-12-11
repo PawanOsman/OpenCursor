@@ -88,6 +88,8 @@ export function WorkflowProgress({ snapshot, running, callId = "", compact = fal
   const titles = new Set(snapshot.phases);
   const orphans = snapshot.phases.length ? snapshot.agents.filter(agent => !titles.has(agent.phase ?? "")) : [];
   const done = stages.filter(stage => stage.status === "done").length;
+  // A stage the run never reached is not waiting once the run is over.
+  const label = (status: WorkflowStageRow["status"]) => status === "pending" && snapshot.endedAt !== undefined ? "Not run" : STAGE_LABEL[status];
   const elapsed = formatElapsed((snapshot.endedAt ?? now) - snapshot.startedAt);
   return (
     <div className={`wf${compact ? " is-compact" : ""}`}>
@@ -108,7 +110,7 @@ export function WorkflowProgress({ snapshot, running, callId = "", compact = fal
                 onClick={() => setOpenStage(value => value === stage.title ? null : stage.title)}>
                 <StageIcon status={stage.status} />
                 <span className="wf-stage-title">{stage.title}</span>
-                <span className="wf-stage-count">{stage.total ? `${finished}/${stage.total}` : STAGE_LABEL[stage.status]}</span>
+                <span className="wf-stage-count">{stage.total ? `${finished}/${stage.total}` : label(stage.status)}</span>
               </button>
               {stage.total > 0 && (
                 <span className="wf-bar" aria-hidden="true"><span style={{ width: `${Math.round((finished / stage.total) * 100)}%` }} className={stage.failed ? "has-failed" : undefined} /></span>

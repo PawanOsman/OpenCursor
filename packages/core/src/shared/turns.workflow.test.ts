@@ -24,6 +24,23 @@ const started = (): Turn[] => {
 const block = (turns: Turn[]) => (turns[turns.length - 1] as { blocks: Array<{ result?: string; detached?: boolean }> }).blocks[0];
 
 describe("a background Workflow card", () => {
+  it("keeps progress that is newer than the result the call returned", () => {
+    // The first agent starts before the call's own result reaches the card: that result must not hide it.
+    const early = encodeWorkflowSnapshot({ ...snapshot, rev: 2, agents: [] }) + "\nstarted in the background";
+    const ahead = encodeWorkflowSnapshot({ ...snapshot, rev: 3 });
+    let turns: Turn[] = [{ role: "user", text: "go" } as Turn];
+    turns = applyEvent(turns, { type: "tool-call-started", callId: "wf", name: "Workflow", input: {} } as AgentEvent);
+    turns = applyEvent(turns, { type: "tool-call-progress", callId: "wf", text: ahead } as AgentEvent);
+    turns = applyEvent(turns, { type: "tool-call-completed", callId: "wf", name: "Workflow", status: "completed", result: early } as AgentEvent);
+    expect(parseWorkflowSnapshot(block(turns).result)!.agents).toHaveLength(1);
+    expect(block(turns).result).toContain("started in the background");
+    // An older frame that arrives late is ignored; a newer one is taken.
+    turns = applyEvent(turns, { type: "tool-call-progress", callId: "wf", text: encodeWorkflowSnapshot({ ...snapshot, rev: 1, agents: [] }) } as AgentEvent);
+    expect(parseWorkflowSnapshot(block(turns).result)!.agents).toHaveLength(1);
+    turns = applyEvent(turns, { type: "tool-call-progress", callId: "wf", text: encodeWorkflowSnapshot({ ...snapshot, rev: 4, outcome: "failed", endedAt: 5 }) } as AgentEvent);
+    expect(parseWorkflowSnapshot(block(turns).result)!.outcome).toBe("failed");
+  });
+
   it("keeps taking progress after its call completed, until the snapshot has an outcome", () => {
     let turns = started();
     const next = encodeWorkflowSnapshot({ ...snapshot, agents: [{ ...snapshot.agents[0], state: "ok", endedAt: 2 }] }) + "\nstarted in the background";

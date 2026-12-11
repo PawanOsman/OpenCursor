@@ -39,6 +39,27 @@ function context(run?: ToolContext["runWorkflow"], accept = true) {
 }
 
 describe("Workflow tool", () => {
+  it("rejects a script that does not compile before anything is launched", async () => {
+    const { ctx, launched, progress } = context(async () => ({ ok: true, text: "x" }));
+    const result = await workflowTool.execute({ script: META + "phase('A');\nconst x = ;\n" }, new AbortController().signal, "wf-bad", ctx);
+    expect(result.output).toMatch(/^error: the script does not compile: .*line 3/);
+    expect(launched).toHaveLength(0);
+    expect(progress).toHaveLength(0);
+  });
+
+  it("numbers its snapshots so the first agent is not hidden by the call result", async () => {
+    let release!: () => void;
+    const { ctx, progress, launched } = context(() => new Promise((resolve) => { release = () => resolve({ ok: true, text: "done" }); }));
+    const result = await workflowTool.execute({ script: META + "phase('A');\nreturn await agent('Review the code');\n" }, new AbortController().signal, "wf-rev", ctx);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const returned = parseWorkflowSnapshot(String(result.output))!;
+    const latest = parseWorkflowSnapshot(progress[progress.length - 1][1])!;
+    expect(latest.agents).toHaveLength(1);
+    expect(latest.rev!).toBeGreaterThan(returned.rev!);
+    release();
+    await launched[0].done;
+  });
+
   it("is registered with a spec, no timeout, and offered in every mode", () => {
     expect(TOOLS.Workflow).toBe(workflowTool);
     expect(TOOL_SPECS.Workflow.parameters).toMatchObject({ required: [] });

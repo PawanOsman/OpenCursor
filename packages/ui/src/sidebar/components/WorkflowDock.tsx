@@ -68,15 +68,16 @@ function WorkflowRow({ view, now, open, onToggle, onStop, actions }: {
 /** All workflows of the conversation, running ones first; finished ones collapse to the latest few. */
 export function WorkflowDock({ views, onStop, actions }: { views: readonly WorkflowView[]; onStop?(callId: string): void; actions: WorkflowAgentActions }) {
   const ordered = React.useMemo(() => orderWorkflows(views), [views]);
-  const totals = React.useMemo(() => workflowTotals(views), [views]);
-  const now = useTicker(totals.running > 0);
   const [opened, setOpened] = React.useState<ReadonlySet<string>>(new Set());
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(new Set());
   // Persisted: the dock unmounts when its rail section is collapsed, and cleared workflows must not come back.
   const [clearedIds, setClearedIds] = usePersistedState<string[]>("workflowsCleared", [], isIdList);
   const cleared = React.useMemo(() => new Set(clearedIds), [clearedIds]);
   const [showAll, setShowAll] = React.useState(false);
-  const visible = ordered.filter(view => view.running || !cleared.has(view.block.callId));
+  const visible = React.useMemo(() => ordered.filter(view => view.running || !cleared.has(view.block.callId)), [ordered, cleared]);
+  // Cleared workflows leave the counts too.
+  const totals = React.useMemo(() => workflowTotals(visible), [visible]);
+  const now = useTicker(totals.running > 0);
   const finished = visible.filter(view => !view.running);
   const shown = showAll ? visible : visible.filter(view => view.running || finished.indexOf(view) < FINISHED_VISIBLE);
   const single = visible.length === 1;
@@ -92,6 +93,7 @@ export function WorkflowDock({ views, onStop, actions }: { views: readonly Workf
     <div className="wfd">
       {totals.running > 0 || totals.agentsOk + totals.agentsFailed > 0 ? (
         <div className="wfd-totals" aria-label="Workflow totals">
+          <span className="wfd-totals-label">Agents</span>
           <span title="Agents running now">{totals.agentsRunning} running</span>
           <span title="Agents finished" className="wf-ok">{totals.agentsOk} done</span>
           {totals.agentsFailed > 0 && <span title="Agents failed" className="wf-fail">{totals.agentsFailed} failed</span>}

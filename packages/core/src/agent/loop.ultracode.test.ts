@@ -320,7 +320,7 @@ describe("Workflow end to end (background)", () => {
 			expect(events).toContainEqual(expect.objectContaining({ type: "subagent-event", callId: id }));
 			expect(events).toContainEqual(expect.objectContaining({ type: "tool-call-completed", callId: id, name: "Task", status: "completed" }));
 		}
-		expect(events.some((event) => event.type === "tool-call-progress" && event.callId === "wf" && event.text.includes("Phase: Build"))).toBe(true);
+		expect(events.some((event) => event.type === "tool-call-progress" && event.callId === "wf" && event.text.includes("\"current\":\"Build\""))).toBe(true);
 		expect(events.some((event) => event.type === "tool-call-progress" && event.callId === "wf" && event.text.includes("\"outcome\":\"completed\""))).toBe(true);
 	});
 

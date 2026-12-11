@@ -28,6 +28,8 @@ export interface WorkflowSnapshotAgent {
 
 export interface WorkflowSnapshot {
   v: 1;
+  /** Grows with every update of one workflow: a reader holding a newer snapshot ignores an older one that arrives late. */
+  rev?: number;
   name: string;
   description?: string;
   /** Stage titles in order: those declared in meta.phases first, then any the script started on its own. */
@@ -61,6 +63,19 @@ export function parseWorkflowSnapshot(text: string | undefined): WorkflowSnapsho
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The text a Workflow card should hold when `next` arrives while it shows `prev`. The call's own result is written when
+ * the script starts, but reaches the card after progress that is already newer (the first stage, the first agents): the
+ * newer snapshot is kept in front of the rest of the result instead of being overwritten.
+ */
+export function mergeWorkflowResult(prev: string | undefined, next: string | undefined): string | undefined {
+  const before = parseWorkflowSnapshot(prev);
+  const after = parseWorkflowSnapshot(next);
+  if (!before || !after || (before.rev ?? 0) <= (after.rev ?? 0)) return next;
+  const cut = (text: string) => { const at = text.indexOf("\n"); return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at)]; };
+  return cut(prev!)[0] + cut(next!)[1];
 }
 
 export type WorkflowStageStatus = "pending" | "running" | "done" | "failed";

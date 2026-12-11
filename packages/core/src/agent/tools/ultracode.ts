@@ -8,7 +8,7 @@
  */
 
 import { defineTool } from "./types";
-import { parseWorkflowScript, runWorkflowScript, type WorkflowEvent } from "../ultracode/runtime";
+import { checkWorkflowSyntax, parseWorkflowScript, runWorkflowScript, type WorkflowEvent } from "../ultracode/runtime";
 import { encodeWorkflowSnapshot, type WorkflowSnapshot } from "../../shared/workflowSnapshot";
 
 /** Longest result text returned to the model. */
@@ -57,9 +57,10 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
   if (!script.trim()) return { output: "error: script must be a non-empty string", outcome: { status: "failed" } };
   const base = callId || "workflow";
   // The card shows the plan before the first agent starts and every change after it: one full snapshot per update.
-  const snapshot: WorkflowSnapshot = { v: 1, name: description.trim() ? description.trim().slice(0, 120) : "Workflow", phases: [], agents: [], log: [], startedAt: Date.now() };
+  const snapshot: WorkflowSnapshot = { v: 1, rev: 0, name: description.trim() ? description.trim().slice(0, 120) : "Workflow", phases: [], agents: [], log: [], startedAt: Date.now() };
   const addPhase = (title: string | undefined) => { if (title && !snapshot.phases.includes(title)) snapshot.phases.push(title); };
-  const push = () => { if (callId) ctx?.emitToolProgress?.(callId, encodeWorkflowSnapshot(snapshot)); };
+  const stamp = () => { snapshot.rev = (snapshot.rev ?? 0) + 1; return encodeWorkflowSnapshot(snapshot); };
+  const push = () => { if (callId) ctx?.emitToolProgress?.(callId, stamp()); };
   const note = (line: string) => { snapshot.log.push(line.slice(0, 300)); if (snapshot.log.length > LOG_LINES) snapshot.log.splice(0, snapshot.log.length - LOG_LINES); };
   const apply = (event: WorkflowEvent) => {
     switch (event.type) {
@@ -70,7 +71,7 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
         for (const item of declared) addPhase(typeof item === "string" ? item : typeof (item as { title?: unknown })?.title === "string" ? (item as { title: string }).title : undefined);
         break;
       }
-      case "phase": addPhase(event.title); snapshot.current = event.title; note("Phase: " + event.title); break;
+      case "phase": addPhase(event.title); snapshot.current = event.title; break;
       case "log": note(event.message); break;
       case "agent-start": addPhase(event.phase); snapshot.agents.push({ id: event.id, label: event.label, phase: event.phase, state: "running", startedAt: Date.now() }); break;
       case "agent-end": {
@@ -83,6 +84,9 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
   // Bad scripts fail here, before anything is launched.
   let parsed: ReturnType<typeof parseWorkflowScript>;
   try { parsed = parseWorkflowScript(script); } catch (error) { return { output: "error: " + (error instanceof Error ? error.message : String(error)), outcome: { status: "failed" } }; }
+  // A script that does not compile never gets a card: the model reads the error and sends a corrected script.
+  const syntax = checkWorkflowSyntax(parsed.body);
+  if (syntax) return { output: "error: the script does not compile: " + syntax + " Fix it and call Workflow again.", outcome: { status: "failed" } };
   const missing = missingFixStage(parsed.meta, parsed.body);
   if (missing) return { output: "error: " + missing, outcome: { status: "failed" } };
   const launch = ctx?.launchWorkflow;
@@ -128,7 +132,7 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
   if (!id) return { output: "error: too many workflows are already running. Wait for one to finish (its result arrives automatically), then launch this one.", outcome: { status: "failed" } };
   // The card leads with the plan; the model reads the rest.
   return {
-    output: encodeWorkflowSnapshot(snapshot) + "\n" + `Workflow "${snapshot.name}" started in the background (id ${callId}). It keeps running while you continue; its result is delivered automatically when it ends, and the conversation resumes then. Launch other independent workflows now if there are any, tell the user briefly what is running, then end your reply without more tool calls. Do not wait for it, poll it or ask the user to message you.`,
+    output: stamp() + "\n" + `Workflow "${snapshot.name}" started in the background (id ${callId}). It keeps running while you continue; its result is delivered automatically when it ends, and the conversation resumes then. Launch other independent workflows now if there are any, tell the user briefly what is running, then end your reply without more tool calls. Do not wait for it, poll it or ask the user to message you.`,
     outcome: { status: "completed" },
   };
 });
