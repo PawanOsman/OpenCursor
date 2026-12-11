@@ -408,8 +408,9 @@ def({
       description: { type: "string", description: "A short title for this workflow, shown in the UI." },
       script: { type: "string", description: "Plain JavaScript (not TypeScript). Must begin with export const meta = { name, description } as a pure literal. May use agent, parallel, pipeline, phase, log and args. Top-level await and return work." },
       args: { description: "Any JSON value, passed verbatim to the script as the global args. Pass real arrays and objects, not stringified JSON." },
+      resume: { type: "string", description: "The id of a workflow that was stopped or failed (named in its report). Runs it again with its original script and args; agents that already finished are not repeated. Give no script then." },
     },
-    required: ["script", "description"],
+    required: [],
   },
 });
 

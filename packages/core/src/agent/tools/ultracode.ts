@@ -35,15 +35,29 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  * the workflow's agents have no cards of their own (their call ids derive from this call's id).
  */
 // Mutating: its agents write files, so the loop must serialize it against every other call and refresh the file view after it.
+/** What a stopped or failed workflow leaves behind, so `resume` can run it again without repeating the agents that already finished. */
+const resumable = new Map<string, { script: string; args: unknown; description: string; cache: Record<string, string> }>();
+const RESUMABLE_MAX = 30;
+
 export const workflowTool = defineTool("Workflow", true, async (input, signal, callId, ctx) => {
   const run = ctx?.runWorkflow;
   if (ctx?.ultracodeActive && !ctx.ultracodeActive()) return { output: "error: Ultracode is off for this chat, so workflows cannot run. Do the work yourself or with Task; tell the user to turn Ultracode on if they want a workflow.", outcome: { status: "failed" } };
   if (!run) return { output: "error: workflows are not available in this run (Ultracode is off, or this is a subagent)", outcome: { status: "failed" } };
-  const script = typeof input?.script === "string" ? input.script : "";
+  let script = typeof input?.script === "string" ? input.script : "";
+  let args: unknown = input?.args;
+  let description = typeof input?.description === "string" ? input.description : "";
+  let previous: Record<string, string> = {};
+  const resumeId = typeof input?.resume === "string" ? input.resume.trim() : "";
+  if (resumeId) {
+    const saved = resumable.get(resumeId);
+    if (!saved) return { output: `error: workflow ${resumeId} cannot be resumed (it is unknown, finished, or the app restarted). Launch it again with its script.`, outcome: { status: "failed" } };
+    script = saved.script; args = saved.args; description = description || saved.description; previous = saved.cache;
+    resumable.delete(resumeId); // the new run keeps its own record if it stops again
+  }
   if (!script.trim()) return { output: "error: script must be a non-empty string", outcome: { status: "failed" } };
   const base = callId || "workflow";
   // The card shows the plan before the first agent starts and every change after it: one full snapshot per update.
-  const snapshot: WorkflowSnapshot = { v: 1, name: typeof input?.description === "string" && input.description.trim() ? input.description.trim().slice(0, 120) : "Workflow", phases: [], agents: [], log: [], startedAt: Date.now() };
+  const snapshot: WorkflowSnapshot = { v: 1, name: description.trim() ? description.trim().slice(0, 120) : "Workflow", phases: [], agents: [], log: [], startedAt: Date.now() };
   const addPhase = (title: string | undefined) => { if (title && !snapshot.phases.includes(title)) snapshot.phases.push(title); };
   const push = () => { if (callId) ctx?.emitToolProgress?.(callId, encodeWorkflowSnapshot(snapshot)); };
   const note = (line: string) => { snapshot.log.push(line.slice(0, 300)); if (snapshot.log.length > LOG_LINES) snapshot.log.splice(0, snapshot.log.length - LOG_LINES); };
@@ -79,11 +93,13 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
     push();
   };
   // The work runs detached from this call: it returns the report that resumes the agent when the workflow ends.
+  const done: Record<string, string> = { ...previous };
   const work = async (own: AbortSignal): Promise<string> => {
     const result = await runWorkflowScript({
       script,
-      args: input?.args,
+      args,
       signal: own,
+      cache: previous,
       host: {
         runAgent: (request, agentSignal) => run(
           request.prompt,
@@ -91,15 +107,20 @@ export const workflowTool = defineTool("Workflow", true, async (input, signal, c
           agentSignal,
         ),
         emit: (event) => { apply(event); push(); },
+        onAgentResult: (key, valueJson) => { done[key] = valueJson; },
       },
     });
     const usage = `${result.usage.started} agent${result.usage.started === 1 ? "" : "s"} started, ${result.usage.ok} ok, ${result.usage.failed} failed${result.usage.runs > result.usage.started ? `, ${result.usage.runs} runs including schema retries` : ""}`;
     const title = snapshot.name ? `Workflow "${snapshot.name}"` : "Workflow";
     if (!result.ok) {
-      if (result.aborted || own.aborted) { finish("cancelled"); return `${title} was stopped (${usage}).`; }
+      const keep = () => { resumable.delete(base); resumable.set(base, { script, args, description, cache: done }); while (resumable.size > RESUMABLE_MAX) resumable.delete(resumable.keys().next().value as string); };
+      keep();
+      const how = ` To continue it, call Workflow with resume="${base}" (agents that already finished are not run again).`;
+      if (result.aborted || own.aborted) { finish("cancelled"); return `${title} was stopped (${usage}).${how}`; }
       finish("failed", result.error);
-      return `${title} failed: ${result.error}\nUsage: ${usage}.`;
+      return `${title} failed: ${result.error}\nUsage: ${usage}.${how}`;
     }
+    resumable.delete(base);
     finish("completed");
     return `${title} finished. Usage: ${usage}.\nResult:\n${clip(result.resultJson, WORKFLOW_RESULT_CAP)}`;
   };

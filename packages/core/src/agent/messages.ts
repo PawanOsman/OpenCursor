@@ -284,16 +284,45 @@ export function stepsToTranscript(steps: Step[]): string {
       if (s.text) out.push(`## Assistant\n${s.text}`);
       for (const c of s.calls || []) {
         const args = c.arguments || "";
-        const cap = keepFull.has(c.name) ? 800 : 200;
+        const cap = keepFull.has(c.name) ? 1200 : 400;
         out.push(`## Assistant tool call: ${c.name}\n${args.slice(0, cap)}`);
       }
     } else {
       // Errors are what the agent was reacting to — never clip them to a stub.
-      const cap = keepFull.has(s.name) ? 2000 : s.status === "error" ? 900 : 300;
+      const cap = keepFull.has(s.name) ? 3000 : s.status === "error" ? 1500 : 600;
       out.push(`## Tool result (${s.name}${s.status === "error" ? ", failed" : ""})\n${clip(s.output || "", cap)}`);
     }
   }
   return out.join("\n\n");
+}
+
+/** Cut a transcript into pieces of at most `maxChars`, only at step boundaries (a step longer than that is clipped). */
+export function splitTranscript(text: string, maxChars: number): string[] {
+  if (text.length <= maxChars) return [text];
+  const parts = text.split(/\n\n(?=## )/);
+  const chunks: string[] = [];
+  let current = "";
+  for (const raw of parts) {
+    const part = raw.length > maxChars ? clip(raw, Math.max(1, maxChars - 40)) : raw;
+    if (current && current.length + part.length + 2 > maxChars) { chunks.push(current); current = part; }
+    else current = current ? current + "\n\n" + part : part;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+/** Every real user message of the summarized steps, in order, trimmed to fit `maxChars` together: no request is ever lost to a summary. */
+export function userRequestsDigest(steps: Step[], maxChars = 8000): string {
+  const requests = steps.filter((s): s is Extract<Step, { kind: "user" }> => s.kind === "user" && !s.synthetic && !s.notification && !!s.text.trim());
+  if (!requests.length) return "";
+  const MIN_EACH = 160;
+  const maxItems = Math.max(4, Math.floor(maxChars / MIN_EACH));
+  // Past that many requests keep the first two and the newest; the rest stay in the full transcript (ReadContext history).
+  const keep = requests.length > maxItems ? [...requests.slice(0, 2).map((s, i) => [s, i] as const), ...requests.slice(requests.length - (maxItems - 2)).map((s, i) => [s, requests.length - (maxItems - 2) + i] as const)] : requests.map((s, i) => [s, i] as const);
+  const each = Math.max(MIN_EACH, Math.floor(maxChars / keep.length)) - 40;
+  const lines = keep.map(([s, i]) => `${i + 1}. ${s.steering ? "(sent during the task) " : ""}${clip(s.text.trim().replace(/\s+/g, " "), each)}`);
+  if (keep.length < requests.length) lines.splice(2, 0, `(${requests.length - keep.length} requests in between are in the full transcript: ReadContext {"id":"history"})`);
+  return lines.join("\n");
 }
 
 /** Keep both ends of a long value — the tail usually carries the conclusion. */

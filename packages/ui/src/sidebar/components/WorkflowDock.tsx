@@ -12,11 +12,14 @@
 import * as React from "react";
 import { workflowStages } from "@opencursor/core/shared/workflowSnapshot";
 import { Icon } from "../../shared/icons";
+import { usePersistedState } from "../desktop/storage";
 import { formatElapsed } from "../desktop/panes/tasksModel";
 import { orderWorkflows, workflowState, workflowTotals, type WorkflowView } from "../workflowModel";
 import { StageStrip, useTicker, WORKFLOW_STATE_LABEL, WorkflowProgress, workflowTitle, type WorkflowAgentActions } from "./WorkflowProgress";
 
 const FINISHED_VISIBLE = 3;
+const MAX_CLEARED = 2000;
+const isIdList = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
 
 function StateIcon({ state }: { state: ReturnType<typeof workflowState> }) {
   if (state === "running") return <span className="status-spinner" aria-hidden="true" />;
@@ -69,7 +72,9 @@ export function WorkflowDock({ views, onStop, actions }: { views: readonly Workf
   const now = useTicker(totals.running > 0);
   const [opened, setOpened] = React.useState<ReadonlySet<string>>(new Set());
   const [closed, setClosed] = React.useState<ReadonlySet<string>>(new Set());
-  const [cleared, setCleared] = React.useState<ReadonlySet<string>>(new Set());
+  // Persisted: the dock unmounts when its rail section is collapsed, and cleared workflows must not come back.
+  const [clearedIds, setClearedIds] = usePersistedState<string[]>("workflowsCleared", [], isIdList);
+  const cleared = React.useMemo(() => new Set(clearedIds), [clearedIds]);
   const [showAll, setShowAll] = React.useState(false);
   const visible = ordered.filter(view => view.running || !cleared.has(view.block.callId));
   const finished = visible.filter(view => !view.running);
@@ -90,7 +95,7 @@ export function WorkflowDock({ views, onStop, actions }: { views: readonly Workf
           <span title="Agents running now">{totals.agentsRunning} running</span>
           <span title="Agents finished" className="wf-ok">{totals.agentsOk} done</span>
           {totals.agentsFailed > 0 && <span title="Agents failed" className="wf-fail">{totals.agentsFailed} failed</span>}
-          {finished.length > 0 && <button type="button" className="wfd-clear" onClick={() => setCleared(new Set([...cleared, ...finished.map(view => view.block.callId)]))}>Clear finished</button>}
+          {finished.length > 0 && <button type="button" className="wfd-clear" onClick={() => setClearedIds(prev => [...new Set([...prev, ...finished.map(view => view.block.callId)])].slice(-MAX_CLEARED))}>Clear finished</button>}
         </div>
       ) : null}
       <ul className="wfd-list">

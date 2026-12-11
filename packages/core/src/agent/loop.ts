@@ -21,7 +21,7 @@ import { prepareRemoteWorkspace } from "../remote/prepare";
 import { scopedInstructionsForPaths } from "../context/workspaceContext";
 import { renderScopedInstructions } from "../context/scopedInstructions";
 import { systemPrompt, computerPrompt } from "./prompt";
-import { buildMessages, snapshotUserContext, clip, fitStepsToBudget, splitForCompaction, stepsToTranscript, stepsTokens, type CursorContextBlocks } from "./messages";
+import { buildMessages, snapshotUserContext, clip, fitStepsToBudget, splitForCompaction, splitTranscript, stepsToTranscript, stepsTokens, userRequestsDigest, type CursorContextBlocks } from "./messages";
 import {
 	economizeHistory,
 	COMPACT_AT_FILL,
@@ -31,6 +31,7 @@ import {
 	COMPACT_COOLDOWN_STEPS,
 	currentRequestText,
 	isCompactionBoundary,
+  COMPACT_KEEP_MAX_TOKENS, COMPACT_FAILURE_RETRY_STEPS, isContextOverflowError, summaryOutputTokens,
 } from "./contextEconomy";
 import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
@@ -901,8 +902,25 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 
 	/** Durable run record of everything this run did. */
 	const ledger = new ActivityLedger();
+	// A conversation's earlier runs count too: a compaction (also a manual /compact, which is a run of its own) must not restore an empty record.
+	if (!isSubagent) {
+		const earlierCalls = new Map<string, ToolCall>();
+		for (const step of persistedHistory) {
+			if (step.kind === "assistant") for (const call of step.calls) earlierCalls.set(call.id, call);
+			else if (step.kind === "tool-result") {
+				const call = earlierCalls.get(step.callId);
+				if (!call) continue;
+				let input: unknown = {};
+				try { input = JSON.parse(call.arguments || "{}"); } catch { continue; }
+				try { ledger.record(step.name, input, step.status, step.output, step.outcome); } catch { /* the record is best effort */ }
+			}
+		}
+	}
 	/** Step index of the last compaction, for the cooldown. */
 	let lastCompactionStep = -Infinity;
+	/** The provider refused the last prompt as too large: the next step compacts at once. */
+	let contextOverflowed = false;
+	let overflowRetries = 0;
 
 	// Tools the current mode is permitted to invoke (ask/plan = read-only,
 	// plan additionally gets write_plan, agent gets everything).
@@ -1093,7 +1111,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 
 		// Summarize only the older working context; an earlier summary already lives
 		// there. Sending it separately as well would pay for and summarize it twice.
-		const summarizeSteps = async (steps: Step[], userInstructions?: string): Promise<string> => {
+		const summarizeSteps = async (steps: Step[], userInstructions?: string, shrink = 1): Promise<string> => {
 			const sys =
 				"Summarize this coding session for the next working turn. Preserve user intent, constraints, " +
 				"decisions, changed file paths, test outcomes, errors, and unfinished work. Distinguish observed " +
@@ -1103,41 +1121,68 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 
 The user asked for this emphasis in the summary (follow it unless it conflicts with the rules above):
 ${userInstructions.trim().slice(0, 2000)}` : "");
-			const subagentBare = subagentModel ? unscopeModel(subagentModel) : "";
-			const summaryModel = subagentBare && (!availableModels?.length || availableModels.some(m => m.toLowerCase() === subagentBare.toLowerCase())) ? subagentBare : model;
-			const summaryConfig = summaryModel === model ? { contextTokens, modelParams } : opts.resolveModelOptions?.(summaryModel) ?? {};
-			const summaryMaxTokens = 1536;
-			const summaryBudget = summaryConfig.contextTokens && summaryConfig.contextTokens > 0
-				? Math.floor((summaryConfig.contextTokens - summaryMaxTokens - 1024) / promptTokenRatio) - Math.ceil(sys.length / 4)
+			// The chat model summarizes: a weaker subagent model loses the details that matter most, and shares this window.
+			const summaryModel = model;
+			const summaryConfig = { contextTokens, modelParams };
+			// Reasoning would eat the small output budget and can leave an empty summary.
+			const summaryParams = summaryConfig.modelParams && typeof summaryConfig.modelParams === "object"
+				? Object.fromEntries(Object.entries(summaryConfig.modelParams as Record<string, unknown>).filter(([key]) => !/reason|think|effort/i.test(key)))
+				: summaryConfig.modelParams;
+			const fullTranscript = stepsToTranscript(steps);
+			const summaryMaxTokens = summaryOutputTokens(Math.ceil(fullTranscript.length / 4));
+			const inputBudget = summaryConfig.contextTokens && summaryConfig.contextTokens > 0
+				? Math.floor((summaryConfig.contextTokens - summaryMaxTokens * 2 - 1024) / promptTokenRatio) - Math.ceil(sys.length / 4)
 				: 24000;
-			const transcript = clip(stepsToTranscript(steps), Math.max(256, Math.min(24000, summaryBudget) * 4));
-			let text = "";
-			for await (const ev of streamChat({
-				apiBaseUrl,
-				apiKey,
-				model: summaryModel,
-				apiKeyPool: opts.apiKeyPool,
-				messages: [
-					{ role: "system", content: sys },
-					{ role: "user", content: transcript },
-				],
-				maxTokens: summaryMaxTokens,
-				modelParams: summaryConfig.modelParams,
-				anthropic,
-				oauthKind,
-				signal,
-				maxRetries: 2,
-				promptCacheKey: `${opts.promptCacheKey ?? shellSessionKey}/summary`,
-			})) {
-				if (ev.type === "text-delta") text += ev.text;
-				if (ev.type === "usage") {
-					// Compression is billed too; include it in run usage without
-					// confusing its small prompt with the active context occupancy.
-					emit({ ...ev, type: "usage", model: ev.model ?? summaryModel, source: "summary", promptTokens: ev.promptTokens ?? 0, completionTokens: ev.completionTokens ?? 0, totalTokens: lastPrompt + lastCompletion });
+			// One piece per call, each merged into the running summary, so a long session is summarized whole instead of keeping only its two ends.
+			const pieceChars = Math.max(2000, Math.floor(Math.min(96000, inputBudget) * 4 * shrink));
+			// At most 10 calls: a longer transcript loses its middle (the user-request digest below still lists every request).
+			const pieces = splitTranscript(fullTranscript.length > pieceChars * 10 ? clip(fullTranscript, pieceChars * 10) : fullTranscript, pieceChars);
+			const callSummary = async (content: string): Promise<string> => {
+				let text = "";
+				for await (const ev of streamChat({
+					apiBaseUrl,
+					apiKey,
+					model: summaryModel,
+					apiKeyPool: opts.apiKeyPool,
+					messages: [
+						{ role: "system", content: sys },
+						{ role: "user", content },
+					],
+					maxTokens: summaryMaxTokens,
+					modelParams: summaryParams,
+					anthropic,
+					oauthKind,
+					signal,
+					maxRetries: 2,
+					promptCacheKey: `${opts.promptCacheKey ?? shellSessionKey}/summary`,
+				})) {
+					if (ev.type === "text-delta") { text += ev.text; if (text.length > summaryMaxTokens * 8) break; } // a runaway answer must not grow without bound
+					if (ev.type === "usage") {
+						// Compression is billed too; include it in run usage without
+						// confusing its small prompt with the active context occupancy.
+						emit({ ...ev, type: "usage", model: ev.model ?? summaryModel, source: "summary", promptTokens: ev.promptTokens ?? 0, completionTokens: ev.completionTokens ?? 0, totalTokens: lastPrompt + lastCompletion });
+					}
 				}
+				if (!text.trim()) throw new Error("empty summary");
+				return text.trim();
+			};
+			let running = "";
+			for (let index = 0; index < pieces.length; index++) {
+				const head = pieces.length > 1 ? `Part ${index + 1} of ${pieces.length} of the session.\n\n` : "";
+				const carried = running ? `Summary of the earlier parts (merge it into your new summary once, keep every fact that still matters):\n${clip(running, summaryMaxTokens * 6)}\n\n---\n` : "";
+				running = await callSummary(carried + head + pieces[index]);
 			}
-			if (!text.trim()) throw new Error("empty summary");
-			return text.trim();
+			const digest = userRequestsDigest(steps);
+			return digest ? `${running}\n\nEvery user request in the summarized part, in order:\n${digest}` : running;
+		};
+		/** A failed summary is retried once on smaller pieces before the caller gives up. */
+		const summarizeWithRetry = async (steps: Step[], userInstructions?: string): Promise<string> => {
+			try { return await summarizeSteps(steps, userInstructions); }
+			catch (error) {
+				if (signal.aborted) throw error;
+				logError("agent.summary", error, { retry: true });
+				return await summarizeSteps(steps, userInstructions, 0.4);
+			}
 		};
 
 		if (opts.forceCompact) {
@@ -1152,7 +1197,7 @@ ${userInstructions.trim().slice(0, 2000)}` : "");
 				onHook?.("preCompact", { dropped: String(prefix.length), reason: "manual" });
 				emit({ type: "compaction", status: "running", manual: true });
 				try {
-					const summary = await summarizeSteps(prefix, opts.forceCompact.instructions);
+					const summary = await summarizeWithRetry(prefix, opts.forceCompact.instructions);
 					history.splice(0, history.length, {
 						kind: "user",
 						synthetic: true,
@@ -1279,22 +1324,30 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 			}
 			const usedEst = stepsTokens(modelHistory) + overheadTokens;
 			const cooledDown = step - lastCompactionStep >= COMPACT_COOLDOWN_STEPS;
-			const shouldCompact = limitedContext && cooledDown && (
-				usedEst >= fittingBudget * COMPACT_AT_FILL ||
-				(usedEst >= fittingBudget * COMPACT_SOFT_FILL && isCompactionBoundary(modelHistory))
-			);
+			// The window the user chose is the limit: a 1M window is used up to its percentages, not compacted early.
+			const hardAt = fittingBudget * COMPACT_AT_FILL;
+			const softAt = fittingBudget * COMPACT_SOFT_FILL;
+			const overflowCompact = contextOverflowed;
+			contextOverflowed = false;
+			const shouldCompact = limitedContext && (overflowCompact || cooledDown && (
+				usedEst >= hardAt ||
+				(usedEst >= softAt && isCompactionBoundary(modelHistory))
+			));
 			if (shouldCompact) {
-				const keepTokens = Math.min(24000, Math.floor((fittingBudget - overheadTokens) * COMPACT_KEEP_FRAC));
+				// The provider just refused the prompt: keep less than usual so the retry is smaller.
+				const keepTokens = overflowCompact
+					? Math.floor(Math.min(COMPACT_KEEP_MAX_TOKENS, (fittingBudget - overheadTokens) * COMPACT_KEEP_FRAC, stepsTokens(modelHistory) * 0.4))
+					: Math.min(COMPACT_KEEP_MAX_TOKENS, Math.floor((fittingBudget - overheadTokens) * COMPACT_KEEP_FRAC));
 				const { prefix, tail } = splitForCompaction(modelHistory, keepTokens);
 				// Anchors may occur in both pieces. Count only what actually leaves the
 				// prompt, and leave enough room for the summary itself to be worthwhile.
 				const gain = stepsTokens(modelHistory) - stepsTokens(tail);
-				if (prefix.length >= 2 && gain >= Math.max(2048, fittingBudget * COMPACT_MIN_GAIN_FRAC)) {
-					lastCompactionStep = step; // Cool down failed summaries too.
+				if (prefix.length >= 2 && (overflowCompact || gain >= Math.max(2048, fittingBudget * COMPACT_MIN_GAIN_FRAC))) {
 					onHook?.("preCompact", { dropped: String(prefix.length), reason: "auto-summarize" });
 					emit({ type: "compaction", status: "running" });
 					try {
-						const summary = await summarizeSteps(prefix);
+						const summary = await summarizeWithRetry(prefix);
+						lastCompactionStep = step;
 						history.splice(0, history.length, {
 							kind: "user",
 							synthetic: true,
@@ -1305,11 +1358,19 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 						});
 						modelHistory = history;
 						contextReduced = true;
-						emit({ type: "compaction", status: "done", summary });
+						emit({ type: "compaction", status: "done", summary, tokensAfter: stepsTokens(history) + overheadTokens });
 						await onHook?.("postCompact", { summary }, undefined, signal);
-					} catch {
-						emit({ type: "compaction", status: "failed" });
+					} catch (error) {
+						if (signal.aborted) throw error;
+						const reason = error instanceof Error ? error.message : String(error);
+						logError("agent.compaction", error);
+						// Not the full cooldown: the next attempt comes soon, and until then older steps are trimmed to fit instead.
+						lastCompactionStep = step - COMPACT_COOLDOWN_STEPS + COMPACT_FAILURE_RETRY_STEPS;
+						emit({ type: "compaction", status: "failed", summary: `Compaction failed (${reason}); older steps are trimmed to fit and another attempt follows shortly.` });
 					}
+				} else if (overflowCompact) {
+					// Nothing to summarize: assume the estimate is low and fit tighter.
+					promptTokenRatio = Math.min(4, promptTokenRatio * 1.3);
 				}
 			}
 			// Group call/results even without a configured limit: tool execution can
@@ -1348,6 +1409,7 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 
 			// Persist received content even when the stream throws on Stop or disconnect.
 			let streamCompleted = false;
+			let contextRecovering = false;
 			try {
 				for await (const ev of streamChat({
 					apiBaseUrl,
@@ -1419,6 +1481,15 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 				}
 
 				streamCompleted = true;
+				overflowRetries = 0;
+			} catch (error) {
+				// The provider refused the prompt as too large (a wrong window size or a low estimate): compact and ask again.
+				if (!signal.aborted && isContextOverflowError(error) && !assistantText && !calls.length && overflowRetries < 2 && limitedContext) {
+					overflowRetries++;
+					contextOverflowed = true;
+					logError("agent.context-overflow", error, { retry: overflowRetries });
+					contextRecovering = true;
+				} else throw error;
 			} finally {
 				// Partial argument deltas are UI previews, never executable tool calls.
 				// Complete calls receive a cancellation result in cleanup if unexecuted.
@@ -1432,6 +1503,7 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 				}
 			}
 
+			if (contextRecovering) continue;
 			if (!calls.length) {
 				// A follow-up may arrive while the response is streaming. Consume it
 				// before treating this answer as final, without cancelling the request.

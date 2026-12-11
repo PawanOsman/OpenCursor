@@ -775,6 +775,8 @@ describe("runAgent context consumption", () => {
 				if (summaryFails) throw new Error("Summary provider temporarily unavailable");
 				return [...answer(summary), { type: "usage", promptTokens: 750, completionTokens: 60 }];
 			},
+			// A failed summary is retried once on smaller pieces before the run goes on without it.
+			...(summaryFails ? [(() => { throw new Error("Summary provider still unavailable"); }) as () => never] : []),
 			(request) => {
 				const text = JSON.stringify(request.messages);
 				expect(text).toContain(`<user_query>\\n${followup}\\n</user_query>`);
@@ -796,14 +798,14 @@ describe("runAgent context consumption", () => {
 		expect(history.slice(0, originalHistory.length)).toEqual(originalHistory);
 		expect(events.filter((event) => event.type === "compaction")).toEqual([
 			{ type: "compaction", status: "running" },
-			summaryFails ? { type: "compaction", status: "failed" } : { type: "compaction", status: "done", summary },
+			summaryFails ? expect.objectContaining({ type: "compaction", status: "failed", summary: expect.stringContaining("Summary provider still unavailable") }) : expect.objectContaining({ type: "compaction", status: "done", summary: expect.stringContaining(summary) }),
 		]);
 		if (!summaryFails) expect(events).toContainEqual(expect.objectContaining({ type: "usage", promptTokens: 750, completionTokens: 60 }));
-		expect(fixture.requests.filter((request) => request.tools === undefined)).toHaveLength(1);
-		for (const request of fixture.requests.slice(1)) expectCompleteToolGroups(request.messages);
-		expectFinished(events, "The earlier finding has been recovered and explained.", 5);
+		expect(fixture.requests.filter((request) => request.tools === undefined)).toHaveLength(summaryFails ? 2 : 1);
+		for (const request of fixture.requests.slice(summaryFails ? 2 : 1)) expectCompleteToolGroups(request.messages);
+		expectFinished(events, "The earlier finding has been recovered and explained.", summaryFails ? 6 : 5);
 		expect(contextState.checkpoint).toBeDefined();
-		const previous = JSON.parse(JSON.stringify(fixture.requests[4].messages)) as WireMessage[];
+		const previous = JSON.parse(JSON.stringify(fixture.requests[summaryFails ? 5 : 4].messages)) as WireMessage[];
 		const restored = JSON.parse(JSON.stringify({ history, contextState })) as { history: Step[]; contextState: NonNullable<RunAgentOptions["contextState"]> };
 		fixture.requests.length = 0;
 		fixture.turns.length = 0;
@@ -815,6 +817,25 @@ describe("runAgent context consumption", () => {
 		], { prompt: "Continue with the recovered finding.", ...restored, contextTokens: 1_000_000 });
 		expectFinished(next.events, "The context is still available.", 1);
 		expect(next.events.filter((event) => event.type === "compaction")).toEqual([]);
+	});
+
+	it("compacts and asks again when the provider refuses the prompt as too long", async () => {
+		const history = olderReadHistory("Inspect the dependency initialization.", "MARKER");
+		const summary = "Earlier files were inspected.";
+		const { events } = await run([
+			() => { throw new Error("This model's maximum context length is 8192 tokens, however you requested 12000 tokens"); },
+			(request) => { expect(request.tools).toBeUndefined(); return answer(summary); },
+			(request) => { expect(JSON.stringify(request.messages)).toContain(summary); return answer("Recovered after the overflow."); },
+		], { prompt: "Continue.", history, contextState: {}, contextTokens: 1_000_000, maxTokens: 1024 });
+		expect(events.filter((event) => event.type === "compaction").map((event) => (event as { status: string }).status)).toEqual(["running", "done"]);
+		expectFinished(events, "Recovered after the overflow.", 3);
+	});
+
+	it("does not compact a huge window while it is far from full", async () => {
+		// About 300k tokens in a 1M window: well under the chosen limit, so no summary is made.
+		const big: Step[] = Array.from({ length: 40 }, (_, n): Step[] => [{ kind: "user", text: `Question ${n}` }, { kind: "assistant", text: `${"Detailed answer text. ".repeat(1800)}${n}`, calls: [] }]).flat();
+		const { events } = await run([answer("Done.")], { prompt: "Go on.", history: big, contextState: {}, contextTokens: 1_000_000, maxTokens: 1024 });
+		expect(events.some((event) => event.type === "compaction")).toBe(false);
 	});
 
 	it("reuses a serialized summary and todo state on the next run without another paid summary", async () => {

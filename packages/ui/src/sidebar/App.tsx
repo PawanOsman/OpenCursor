@@ -518,18 +518,18 @@ function MaxStepsCard({ block, running }: { block: import("./types").AssistantBl
   );
 }
 
-/** In-chat marker: earlier conversation auto-summarized to free context. */
+/** In-chat marker: earlier conversation auto-compacted to free context. */
 function CompactionCard({ block }: { block: import("./types").AssistantBlock & { kind: "compaction" } }) {
   const [open, setOpen] = React.useState(false);
   if (block.status === "running") {
     return (
       <div className="compaction-card running">
-        <span className="spinner" /> {block.manual ? "Compacting the conversation…" : "Summarizing earlier conversation to free context…"}
+        <span className="spinner" /> {block.manual ? "Compacting the conversation…" : "Compacting the conversation to free context…"}
       </div>
     );
   }
   if (block.status === "failed") {
-    return <div className="compaction-card failed">{block.manual ? "Context compaction failed. The conversation is unchanged." : "Context summarization failed — older messages were trimmed instead."}</div>;
+    return <div className="compaction-card failed">{block.manual ? "Context compaction failed. The conversation is unchanged." : "Context compaction failed — older messages were trimmed instead."}</div>;
   }
   return (
     <div className={"compaction-card done" + (open ? " open" : "")}>
@@ -540,7 +540,7 @@ function CompactionCard({ block }: { block: import("./types").AssistantBlock & {
         <span className={"tchev" + (open ? " open" : "")}><Icon name="chevD" size={12} /></span>
         {block.manual && block.tokensBefore !== undefined && block.tokensAfter !== undefined
           ? <span>Context compacted: <span className="compaction-tokens">{block.tokensBefore.toLocaleString()} → {block.tokensAfter.toLocaleString()} tokens</span></span>
-          : <span>Earlier conversation summarized to free context</span>}
+          : <span>Earlier conversation compacted to free context</span>}
       </div>
       {open && block.summary && <div className="compaction-body"><Markdown text={block.summary} /></div>}
     </div>
@@ -1894,7 +1894,11 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
             else if (ev.type === "tool-call-completed") s.status = { text: "Planning next moves" };
             else if (ev.type === "retry") s.status = { text: `Retrying (${ev.attempt}/${ev.max})…` };
             else if (ev.type === "usage" && (!ev.source || ev.source === "parent")) s.usedTokens = ev.totalTokens;
-            else if (ev.type === "compaction") s.status = { text: ev.status === "running" ? "Summarizing conversation" : "Planning next moves" };
+            else if (ev.type === "compaction") {
+              s.status = { text: ev.status === "running" ? "Compacting conversation" : "Planning next moves" };
+              // The meter follows the compacted context at once, not the old size until the next reply.
+              if (ev.status === "done" && ev.tokensAfter !== undefined) s.usedTokens = ev.tokensAfter;
+            }
             else if (ev.type === "shell-notify") s.status = { text: ev.message };
             else if (ev.type === "error") {
               // The host records the error block in its own transcript.

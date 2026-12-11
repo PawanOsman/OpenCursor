@@ -668,6 +668,20 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     await this._submitMessage({ convId, text });
   }
 
+  /** The Stop button of one agent of a workflow whose run has ended: its abort handle lives on the run that started it. */
+  private _cancelWorkflowAgent(callId: string): boolean {
+    if (!workflowAgentParentId(callId)) return false;
+    for (const [convId, session] of this._everySession()) {
+      if (this._sessions.get(convId) === session) continue; // a live run settles its own cards below
+      const abort = session.subagentAborts.get(callId);
+      if (!abort) continue;
+      try { abort(); } catch { /* already stopped */ }
+      this._sideEvent(convId, { type: "subagent-event", callId, event: { type: "run-status", status: "cancelled" } } as AgentEvent);
+      return true;
+    }
+    return false;
+  }
+
   /** The Stop button of a detached subagent's card. Returns whether the call id belonged to one. */
   private _cancelDetached(callId: string): boolean {
     for (const [convId, entry] of this._detached) {
@@ -1367,7 +1381,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
         case "cancelSubagent":
           // A subagent that outlived its run is stopped through the host, which also settles its card.
-          if (this._cancelDetached(data.callId)) break;
+          if (this._cancelDetached(data.callId) || this._cancelWorkflowAgent(data.callId)) break;
           // callId is globally unique; abort tool/subagent and settle the card now.
           for (const [cid, s] of this._sessions) {
             const a = s.subagentAborts.get(data.callId);
@@ -1608,7 +1622,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     });
     await this._store.update(id, { turns: result.turns, steps: result.steps, contextState: result.contextState });
     this._view?.webview.postMessage({ type: "modelOutputEdited", convId: id, turns: result.turns });
-    if (!result.historyUpdated) void vscode.window.showInformationMessage("OpenCursor: the edit is shown in the chat, but this part of the conversation was already summarized for the model, so the model will keep seeing the summary.");
+    if (!result.historyUpdated) void vscode.window.showInformationMessage("OpenCursor: the edit is shown in the chat, but this part of the conversation was already compacted for the model, so the model will keep seeing the summary.");
   }
 
   /** Line counts per changed file; every agent edit re-sends the bar, but only edited files need a new diff. */
@@ -2837,12 +2851,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   /** Context window for a model: llama.cpp ctx length, else the model's
    *  max_context option ("200k"/"1m"…), else a safe 200k default. */
-  private _contextTokensFor(modelId: string, oauthKind?: string): number {
+  private _contextTokensFor(modelId: string, oauthKind?: string, chosen?: Parameters<typeof overlayModelOptions>[1]): number {
     const f = this.featureStore.get();
     const bare = stripModelScope(modelId);
     const m = this._localModel(modelId);
     if (m) return effectiveContextLength(m, f.llamacppContextLength);
-    const opt = this.featureStore.optionsFor(bare, oauthKind).find((o) => o.key === "max_context")?.value;
+    // The option picked for this chat (e.g. 1m in the model menu) wins over the saved default.
+    const opt = overlayModelOptions(this.featureStore.optionsFor(bare, oauthKind), chosen).find((o) => o.key === "max_context")?.value;
     return parseContextLabel(opt) || 128_000;
   }
 
@@ -3580,7 +3595,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         ...(sessionRun.ultracode ? { ultracode: true } : {}),
         isUltracode: () => this._resolve(convId).ultracode === true,
         // Note: modelId (not prov.model — that's the gguf basename for llama.cpp).
-        contextTokens: this._contextTokensFor(modelId, modelKind),
+        contextTokens: this._contextTokensFor(modelId, modelKind, sessionRun.modelOptions[modelId]),
         modelParams: optionsToParams(overlayModelOptions(this.featureStore.optionsFor(prov.model, modelKind), sessionRun.modelOptions[modelId])),
         systemPromptOverride: this._personaPromptFor(convId, features),
         unavailableTools: withNoFolderTools([

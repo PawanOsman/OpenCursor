@@ -119,6 +119,17 @@ export function economizeHistoryHard(steps: Step[], _opts?: { keepRecentTokens?:
   stripThinking(steps);
 }
 
+/**
+ * Absolute triggers for big windows: on a 1M-token window the percentages alone would mean paying for 850k-token prompts on
+ * every step. The lower of the percentage and the absolute value applies.
+ */
+export const COMPACT_SOFT_TOKENS = 200_000;
+export const COMPACT_HARD_TOKENS = 320_000;
+/** Largest recent tail kept after a compaction (the percentage target applies on smaller windows). */
+export const COMPACT_KEEP_MAX_TOKENS = 60_000;
+/** A failed summary is retried after this many steps (not the full cooldown). */
+export const COMPACT_FAILURE_RETRY_STEPS = 2;
+
 /** Hard safety trigger. Normal compaction waits for a semantic boundary. */
 export const COMPACT_AT_FILL = 0.92;
 
@@ -146,4 +157,17 @@ export function isCompactionBoundary(steps: Step[]): boolean {
   // is exactly a safe place to compact.
   if (last.kind === "user") return last.synthetic === true;
   return false;
+}
+
+/** Provider errors that mean the prompt was larger than the model's window (as opposed to rate limits or auth). */
+export function isContextOverflowError(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  // Rate limits and quotas also talk about tokens: they are not a prompt that is too large.
+  if (/rate[ _-]?limit|per minute|per day|quota|\b429\b|overloaded|try again|retry|credit|billing/i.test(text)) return false;
+  return /context[_ ]?length|context window|maximum context|prompt is too long|input is too long|too many input tokens|exceeds? the (maximum|max|model's|context)|reduce the length of/i.test(text);
+}
+
+/** Output budget of one summary call: a few paragraphs for a short session, more for a very long one. */
+export function summaryOutputTokens(transcriptTokens: number): number {
+  return Math.max(1536, Math.min(6000, Math.ceil(transcriptTokens / 25)));
 }

@@ -403,3 +403,27 @@ describe("progress", () => {
     ]);
   });
 });
+
+describe("agent() healing and Stop", () => {
+  it("does not retry an agent that was stopped", async () => {
+    const { result } = await run("return await agent('task', { label: 'stopped' });", { answer: () => ({ ok: false, text: "(subagent cancelled)" }) });
+    expect(valueOf(result)).toBeNull();
+    expect(result.usage.runs).toBe(1);
+  });
+});
+
+describe("resuming with a cache", () => {
+  const SCRIPT = META + "return [await agent('one', { label: 'a' }), await agent('two', { label: 'b' })];";
+  it("reports finished agents and does not run them again when given back as the cache", async () => {
+    const results: Record<string, string> = {};
+    const first = fakeHost();
+    first.host.onAgentResult = (key, value) => { results[key] = value; };
+    await runWorkflowScript({ script: SCRIPT, host: first.host });
+    expect(Object.keys(results)).toHaveLength(2);
+    const second = fakeHost();
+    const resumed = await runWorkflowScript({ script: SCRIPT, host: second.host, cache: results });
+    expect(valueOf(resumed)).toEqual(["done: a", "done: b"]);
+    expect(second.requests).toHaveLength(0);
+    expect(resumed.usage).toMatchObject({ runs: 0, ok: 2 });
+  });
+});

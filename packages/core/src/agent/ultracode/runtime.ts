@@ -18,7 +18,7 @@
  */
 
 import * as vm from "node:vm";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import Ajv from "ajv";
 
 export const WORKFLOW_LIMITS = {
@@ -71,6 +71,8 @@ export interface WorkflowAgentOutcome {
 export interface WorkflowHost {
   runAgent(request: WorkflowAgentRequest, signal: AbortSignal): Promise<WorkflowAgentOutcome>;
   emit?(event: WorkflowEvent): void;
+  /** An agent finished with a value: the key identifies its prompt and options, so a resumed run can skip it. */
+  onAgentResult?(key: string, valueJson: string): void;
 }
 
 export interface WorkflowUsage {
@@ -91,6 +93,8 @@ export interface WorkflowRunOptions {
   host: WorkflowHost;
   signal?: AbortSignal;
   limits?: Partial<WorkflowLimits>;
+  /** Results of agents that finished in an earlier run of this script (key -> JSON value): those agents are not run again. */
+  cache?: Record<string, string>;
 }
 
 export class WorkflowScriptError extends Error {
@@ -453,7 +457,8 @@ export function runWorkflowScript(options: WorkflowRunOptions): Promise<Workflow
     const heal = async (id: number, label: string, phase: string | undefined, prompt: string, opts: { readonly?: boolean; model?: string; retries?: number }): Promise<WorkflowAgentOutcome> => {
       const retries = Math.min(3, Math.max(0, Math.floor(typeof opts.retries === "number" && Number.isFinite(opts.retries) ? opts.retries : 1)));
       let outcome = await attempt(id, label, phase, prompt, opts.readonly === true, opts.model);
-      for (let n = 1; !outcome.ok && n <= retries && !abort.signal.aborted; n++) {
+      // A stopped agent stays stopped: only real failures are healed.
+      for (let n = 1; !outcome.ok && !/^\(subagent cancelled\)/.test(outcome.text) && n <= retries && !abort.signal.aborted; n++) {
         const why = outcome.text.replace(/\s+/g, " ").slice(0, 300);
         emit({ type: "log", message: label + " failed (" + why + "); healing attempt " + n + "/" + retries });
         outcome = await attempt(id, label, phase, prompt + "\n\nA previous attempt at this task FAILED: " + why + "\nInspect the current state first (files, command output), keep what already works, and finish the task.", opts.readonly === true, opts.model);
@@ -474,6 +479,14 @@ export function runWorkflowScript(options: WorkflowRunOptions): Promise<Workflow
       }
       const label = opts.label?.trim() || deriveLabel(prompt, opts.phase ?? currentPhase, id);
       const phase = opts.phase ?? currentPhase;
+      const key = createHash("sha256").update(prompt).update("\0").update(optsJson).digest("hex").slice(0, 24);
+      const cached = options.cache?.[key];
+      if (cached !== undefined) {
+        usage.started++; usage.ok++;
+        emit({ type: "agent-start", id, label, phase });
+        emit({ type: "agent-end", id, label, phase, ok: true });
+        return cached;
+      }
       await slots.acquire(abort.signal);
       usage.started++;
       emit({ type: "agent-start", id, label, phase });
@@ -502,7 +515,7 @@ export function runWorkflowScript(options: WorkflowRunOptions): Promise<Workflow
         slots.release();
       }
       const ok = value !== null;
-      if (ok) usage.ok++; else usage.failed++;
+      if (ok) { usage.ok++; try { host.onAgentResult?.(key, JSON.stringify(value)); } catch { /* best effort */ } } else usage.failed++;
       emit({ type: "agent-end", id, label, phase, ok, note: ok ? undefined : note });
       return JSON.stringify(value);
     };

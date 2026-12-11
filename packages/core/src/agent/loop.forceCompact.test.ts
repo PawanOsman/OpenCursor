@@ -112,7 +112,9 @@ describe("manual compaction (forceCompact)", () => {
 		expect(fixture.requests).toHaveLength(1);
 		const compaction = events.filter((e) => e.type === "compaction");
 		expect(compaction[0]).toMatchObject({ status: "running", manual: true });
-		expect(compaction[1]).toMatchObject({ status: "done", manual: true, summary: "- Inspected ten files." });
+		expect(compaction[1]).toMatchObject({ status: "done", manual: true, summary: expect.stringContaining("- Inspected ten files.") });
+		// Every user request of the summarized part rides along verbatim, so none is lost to the summary.
+		expect((compaction[1] as { summary: string }).summary).toContain("Every user request in the summarized part");
 		const done = compaction[1] as Extract<AgentEvent, { type: "compaction" }>;
 		expect(done.tokensBefore!).toBeGreaterThan(done.tokensAfter!);
 		expect(events).toContainEqual({ type: "run-status", status: "finished" });
@@ -121,6 +123,22 @@ describe("manual compaction (forceCompact)", () => {
 		expect(JSON.stringify(contextState.checkpoint?.steps)).toContain("Inspected ten files");
 		// The lossless transcript is untouched and no "/compact" user turn entered the model history.
 		expect(stored).toEqual(history());
+	});
+
+	it("summarizes a long session in pieces, each merged into the running summary, instead of keeping only its two ends", async () => {
+		const seen: string[] = [];
+		for (let i = 0; i < 12; i++) fixture.turns.push((request) => {
+			seen.push(JSON.stringify(request.messages));
+			return [{ type: "text-delta", text: `- summary after request ${seen.length}` }, { type: "done", finishReason: "stop" }];
+		});
+		const events = await run({ history: history(), contextState: {}, contextTokens: 4500, forceCompact: {} });
+		expect(seen.length).toBeGreaterThan(1);
+		expect(seen[0]).not.toContain("Summary of the earlier parts");
+		expect(seen[1]).toContain("Summary of the earlier parts");
+		expect(seen[1]).toContain("summary after request 1");
+		const done = events.find((e) => e.type === "compaction" && e.status === "done") as { summary: string } | undefined;
+		expect(done?.summary).toContain(`summary after request ${seen.length}`);
+		expect(done?.summary).toContain("Inspect the dependency initialization.");
 	});
 
 	it("reports nothing to compact for a short conversation without calling the model", async () => {

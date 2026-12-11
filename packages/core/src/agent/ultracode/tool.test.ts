@@ -41,13 +41,37 @@ function context(run?: ToolContext["runWorkflow"], accept = true) {
 describe("Workflow tool", () => {
   it("is registered with a spec, no timeout, and offered in every mode", () => {
     expect(TOOLS.Workflow).toBe(workflowTool);
-    expect(TOOL_SPECS.Workflow.parameters).toMatchObject({ required: ["script", "description"] });
+    expect(TOOL_SPECS.Workflow.parameters).toMatchObject({ required: [] });
     expect(NO_TOOL_TIMEOUT.has("Workflow")).toBe(true);
     expect(toolTimeoutMs("Workflow")).toBe(0);
     const offered = (mode: Parameters<typeof toolsForMode>[0]) => toolsForMode(mode).some((tool) => tool.schema.function.name === "Workflow");
     expect(offered("agent")).toBe(true);
     expect(offered("debug")).toBe(true);
     for (const mode of ["ask", "plan", "multitask", "project"] as const) expect(offered(mode)).toBe(true);
+  });
+
+  it("resumes a stopped workflow, running only the agents that had not finished", async () => {
+    const prompts: string[] = [];
+    let stopSecond = true;
+    const first = context(async (prompt, call) => {
+      prompts.push(call.label);
+      if (call.label === "B" && stopSecond) { await new Promise<void>((resolve) => setTimeout(resolve, 60_000)); }
+      return { ok: true, text: "report " + call.label };
+    });
+    await workflowTool.execute({ description: "demo", script: META + "const a = await agent('one', { label: 'A' }); const b = await agent('two', { label: 'B', retries: 0 }); return { a, b };" }, undefined, "stopped-1", first.ctx);
+    await vi.waitFor(() => expect(prompts).toContain("B"));
+    first.launched[0].abort();
+    const stopped = await first.launched[0].done;
+    expect(stopped).toContain('resume="stopped-1"');
+    stopSecond = false;
+    prompts.length = 0;
+    const second = context(first.ctx.runWorkflow);
+    await workflowTool.execute({ resume: "stopped-1" }, undefined, "resumed-1", second.ctx);
+    const report = await second.launched[0].done;
+    expect(prompts).toEqual(["B"]);
+    expect(JSON.parse(report.split("Result:\n")[1])).toEqual({ a: "report A", b: "report B" });
+    const unknown = await workflowTool.execute({ resume: "stopped-1" }, undefined, "resumed-2", second.ctx);
+    expect(unknown.output).toMatch(/^error: workflow stopped-1 cannot be resumed/);
   });
 
   it("is registered as mutating so the loop serializes it and refreshes the file view", () => {

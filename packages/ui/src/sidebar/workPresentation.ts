@@ -9,7 +9,7 @@
 
 import type { AssistantBlock, AssistantTurn } from "./types";
 
-const isNotice = (block: AssistantBlock) => block.kind === "verification" || block.kind === "error" && !block.retrying || block.kind === "max-steps";
+const isNotice = (block: AssistantBlock) => block.kind === "verification" || block.kind === "error" && !block.retrying || block.kind === "max-steps" || block.kind === "compaction" && !!block.manual && block.status !== "running";
 
 const isPresentedFiles = (block: AssistantBlock) => block.kind === "tool" && (block.name === "PresentFiles" || block.name === "WritePlan" || block.name === "write_plan") && block.status !== "running";
 

@@ -84,6 +84,9 @@ export function WorkflowProgress({ snapshot, running, callId = "", compact = fal
   const now = useTicker(running);
   const stages = React.useMemo(() => workflowStages(snapshot), [snapshot]);
   const [openStage, setOpenStage] = React.useState<string | null>(null);
+  // An agent started outside every declared stage (before the first phase() call, or under a name the plan does not list) would otherwise never show.
+  const titles = new Set(snapshot.phases);
+  const orphans = snapshot.phases.length ? snapshot.agents.filter(agent => !titles.has(agent.phase ?? "")) : [];
   const done = stages.filter(stage => stage.status === "done").length;
   const elapsed = formatElapsed((snapshot.endedAt ?? now) - snapshot.startedAt);
   return (
@@ -115,6 +118,7 @@ export function WorkflowProgress({ snapshot, running, callId = "", compact = fal
           );
         })}
       </ol>
+      {orphans.length > 0 && <ul className="wf-agents wf-orphans">{orphans.map(agent => <AgentRow key={agent.id} agent={agent} now={now} callId={callId} actions={actions} />)}</ul>}
       {snapshot.error && <div className="wf-error">{snapshot.error}</div>}
       {snapshot.log.length > 0 && running && <div className="wf-log" title={snapshot.log[snapshot.log.length - 1]}>{snapshot.log[snapshot.log.length - 1]}</div>}
     </div>
