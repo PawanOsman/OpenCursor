@@ -28,7 +28,7 @@ import { HostPromptHost } from "../desktop/shell/HostPromptHost";
 import { BrowserBridge } from "../desktop/shell/BrowserBridge";
 import { ComputerBanner } from "../desktop/shell/ComputerBanner";
 import { getDesktopApi } from "../../shared/desktopApi";
-import { DetailsRail } from "../desktop/shell/DetailsRail";
+import { clampDetailsWidth, DETAILS_DEFAULT, DetailsRail, DetailsResizer } from "../desktop/shell/DetailsRail";
 import { TitleRow } from "../desktop/shell/TitleRow";
 import { useNavHistory } from "../desktop/shell/useNavHistory";
 import { useMouseNav } from "../desktop/shell/mouseNav";
@@ -66,6 +66,7 @@ export function DesktopLayout(props: DesktopLayoutProps) {
   // The narrow-window drawer covers the dock: the native browser view would paint over it.
   useOverlayLock(narrow && drawer);
   const [details, setDetails] = usePersistedState<boolean>("details", true, (v): v is boolean => typeof v === "boolean");
+  const [detailsWidth, setDetailsWidth] = usePersistedState<number>("detailsWidth", DETAILS_DEFAULT, (v): v is number => typeof v === "number" && Number.isFinite(v));
   const controller = useDockController();
   const phoneSheet = usePhoneSheet(controller);
   const folderSwitch = useFolderSwitch(onChooseFolder, { hasFolder: !!environment.workspace, onCloseFolder: props.onCloseFolder });
@@ -132,7 +133,12 @@ export function DesktopLayout(props: DesktopLayoutProps) {
             <div className="dk-workbench" data-dock={controller.state.position} data-expanded={phoneSheet.sheet ?? undefined}
               data-phone-chat={(phoneSheet.phone && phoneSheet.sheet === null && controller.state.open.length > 0) || undefined}>
               <div className="dk-chat-slot">{props.chat}</div>
-              {details && !narrow && <DetailsRail environment={environment} session={session} controller={controller} onChooseFolder={() => onChooseFolder()} />}
+              {details && !narrow && (
+                <div className="dk-details-slot" style={{ width: clampDetailsWidth(detailsWidth) }}>
+                  <DetailsRail environment={environment} session={session} controller={controller} onChooseFolder={() => onChooseFolder()} />
+                  <DetailsResizer width={clampDetailsWidth(detailsWidth)} onWidth={setDetailsWidth} />
+                </div>
+              )}
               <PaneDock controller={controller} root={session.root} />
             </div>
           </div>

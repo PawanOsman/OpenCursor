@@ -275,7 +275,7 @@ html[data-motion="reduced"] .dk-splitter::before {
 	flex-shrink: 1 !important;
 }
 @container (max-width: 1040px) {
-	.dk-workbench .dk-details {
+	.dk-workbench .dk-details-slot {
 		display: none;
 	}
 }

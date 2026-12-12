@@ -12,6 +12,7 @@ import * as React from "react";
 import { Icon } from "../../../shared/icons";
 import type { DesktopEnvironment, DesktopSessionData, DockController } from "../types";
 import { deriveTasks, formatElapsed } from "../panes/tasksModel";
+import { acquireOverlay } from "../overlay";
 import { folderName } from "./shellUtils";
 import { workflowsOf, workflowTotals } from "../../workflowModel";
 import { WorkflowDock } from "../../components/WorkflowDock";
@@ -93,6 +94,33 @@ function Card({ title, aside, children, defaultOpen = true }: { title: string; a
       </div>
       {open && children && <div className="dk-card-body">{children}</div>}
     </section>
+  );
+}
+
+export const DETAILS_MIN = 220;
+export const DETAILS_MAX = 520;
+export const DETAILS_DEFAULT = 272;
+export const clampDetailsWidth = (width: number) => Math.min(DETAILS_MAX, Math.max(DETAILS_MIN, Math.round(Number.isFinite(width) ? width : DETAILS_DEFAULT)));
+
+/** Drag/keyboard handle on the details column's left edge: dragging left widens it. */
+export function DetailsResizer({ width, onWidth }: { width: number; onWidth(width: number): void }) {
+  const drag = React.useRef<{ x: number; width: number; release: () => void }>(null);
+  const end = () => { drag.current?.release(); drag.current = null; };
+  React.useEffect(() => end, []);
+  return (
+    <div className="dk-resize dk-resize-details" role="separator" aria-orientation="vertical" aria-label="Resize session details" aria-valuenow={width} aria-valuemin={DETAILS_MIN} aria-valuemax={DETAILS_MAX} tabIndex={0}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width, release: acquireOverlay() };
+      }}
+      onPointerMove={event => { if (drag.current) onWidth(clampDetailsWidth(drag.current.width - (event.clientX - drag.current.x))); }}
+      onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+      onDoubleClick={() => onWidth(DETAILS_DEFAULT)}
+      onKeyDown={event => {
+        if (event.key === "ArrowLeft") { event.preventDefault(); onWidth(clampDetailsWidth(width + 16)); }
+        else if (event.key === "ArrowRight") { event.preventDefault(); onWidth(clampDetailsWidth(width - 16)); }
+      }} />
   );
 }
 

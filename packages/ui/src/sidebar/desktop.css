@@ -1020,6 +1020,19 @@ html[data-web] .dk-chrome { padding-right: var(--sp-4); }
 }
 
 /* Details column between the chat and the pane dock. */
+.dk-details-slot {
+	position: relative;
+	display: flex;
+	flex: 0 0 auto;
+	min-width: 0;
+}
+.dk-details-slot > .dk-details {
+	width: 100%;
+}
+.dk-resize.dk-resize-details {
+	right: auto;
+	left: -3px;
+}
 .dk-details {
 	display: flex;
 	flex-direction: column;
