@@ -13,7 +13,7 @@ import { TOOLS, TOOL_SPECS, toolsForMode, type ToolContext, type WorkflowAgentCa
 import { NO_TOOL_TIMEOUT, toolTimeoutMs } from "../tools/shared";
 import { workflowTool, WORKFLOW_RESULT_CAP } from "../tools/ultracode";
 import { ULTRACODE_POLICY, ultracodePolicy } from "./policy";
-import { parseWorkflowScript } from "./runtime";
+import { parseWorkflowScript, runWorkflowScript } from "./runtime";
 
 // Keep the real tool registry and handlers; only the absent editor runtime is mocked.
 vi.mock("vscode", () => ({}));
@@ -190,6 +190,64 @@ describe("Ultracode policy", () => {
     expect(parseWorkflowScript(example).meta.name).toBe("add-feature");
     // The example is real, runnable JavaScript once wrapped as the async function body.
     expect(() => new Function("agent", "parallel", "pipeline", "phase", "log", "args", "return (async function () {\n" + parseWorkflowScript(example).body + "\n})")).not.toThrow();
+  });
+});
+
+describe("Ultracode worked example", () => {
+  const example = ULTRACODE_POLICY.slice(ULTRACODE_POLICY.indexOf("export const meta = {\n"), ULTRACODE_POLICY.indexOf("</ultracode>")).trim();
+  const args = {
+    goal: "add export", context: "a demo repo", contractFiles: ["types.ts"],
+    lanes: [{ name: "api", files: ["api.ts"], task: "build the api", done: "it compiles" }, { name: "ui", files: ["ui.ts"], task: "build the ui", done: "it renders" }],
+    lenses: ["correctness", "tests"], verify: ["pnpm test"],
+  };
+  /** Runs the example with scripted agents: `answer` sees each label and how often it was asked. */
+  async function runExample(answer: (label: string, nth: number) => { ok: boolean; text: string }) {
+    const seen = new Map<string, number>();
+    const labels: string[] = [];
+    const result = await runWorkflowScript({
+      script: example, args,
+      host: { runAgent: async (request) => { const nth = (seen.get(request.label) ?? 0) + 1; seen.set(request.label, nth); labels.push(request.label); return answer(request.label, nth); } },
+    });
+    if (!result.ok) throw new Error(result.error);
+    return { value: JSON.parse(result.resultJson) as { ok: boolean; unresolved: string[]; gate: { passed: boolean } | null }, labels };
+  }
+  const json = (value: unknown) => ({ ok: true, text: JSON.stringify(value) });
+  const finding = { title: "off by one", file: "api.ts", severity: "high", detail: "d", repro: "r" };
+
+  it("runs clean when the reviews find nothing and the gate passes", async () => {
+    const { value, labels } = await runExample((label) =>
+      label.startsWith("review") ? json({ findings: [] })
+        : label === "gate" ? json({ passed: true, commands: [{ command: "pnpm test", result: "ok" }], failures: [] })
+        : { ok: true, text: "report " + label });
+    expect(value).toMatchObject({ ok: true, unresolved: [], gate: { passed: true } });
+    expect(labels).toEqual(expect.arrayContaining(["contracts", "build: api", "build: ui", "review: correctness", "review: tests", "gate"]));
+    expect(labels.some((label) => label.startsWith("fixer"))).toBe(false);
+  });
+
+  it("fixes a confirmed defect, re-checks it, and repairs a failed gate before passing", async () => {
+    const { value, labels } = await runExample((label, nth) =>
+      label === "review: correctness" ? json({ findings: [finding] })
+        : label.startsWith("review") ? json({ findings: [] })
+        : label.startsWith("skeptic") ? json({ real: true, reason: "reproduced" })
+        : label.startsWith("recheck") ? json({ real: false, reason: "gone" })
+        : label === "gate" ? json(nth === 1 ? { passed: false, commands: [{ command: "pnpm test", result: "1 failed" }], failures: ["api.test"] } : { passed: true, commands: [{ command: "pnpm test", result: "ok" }], failures: [] })
+        : { ok: true, text: "report " + label });
+    expect(labels).toEqual(expect.arrayContaining(["fixer round 1", "recheck: off by one", "fixer: gate failures"]));
+    expect(labels.filter((label) => label === "gate")).toHaveLength(2);
+    expect(value).toMatchObject({ ok: true, unresolved: [] });
+  });
+
+  it("reports what stayed open instead of claiming success", async () => {
+    const { value, labels } = await runExample((label) =>
+      label === "build: ui" ? { ok: false, text: "crashed" }
+        : label === "review: correctness" ? json({ findings: [finding] })
+        : label.startsWith("review") ? json({ findings: [] })
+        : label.startsWith("skeptic") || label.startsWith("recheck") ? json({ real: true, reason: "still there" })
+        : label === "gate" ? json({ passed: true, commands: [], failures: [] })
+        : { ok: true, text: "report " + label });
+    expect(labels.filter((label) => label.startsWith("fixer round"))).toHaveLength(3);
+    expect(value.ok).toBe(false);
+    expect(value.unresolved).toEqual(expect.arrayContaining(["lane not built: ui", "defect not fixed: off by one (api.ts)"]));
   });
 });
 
