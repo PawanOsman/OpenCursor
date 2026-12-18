@@ -167,11 +167,24 @@ function cached(key: string, compute: () => Rendered): Rendered {
     cache.set(key, hit);
     return hit;
   }
+  // A block that was trailing when it was rendered and now has blocks after it: it has settled, so it moves to the cache.
+  const at = tails.findIndex(slot => slot.key === key);
+  if (at >= 0) {
+    const [slot] = tails.splice(at, 1);
+    tailBytes -= slot.bytes;
+    store(key, slot.entry);
+    return slot.entry;
+  }
   const entry = compute();
+  store(key, entry);
+  return entry;
+}
+
+function store(key: string, entry: Rendered): void {
   // Account for UTF-16 source and output. Oversized documents still render, but
   // retaining their intermediate streaming revisions offers little reuse.
   const bytes = (key.length + entry.html.length) * 2;
-  if (bytes > MAX_ENTRY_BYTES) return entry;
+  if (bytes > MAX_ENTRY_BYTES || cache.has(key)) return;
   cache.set(key, entry);
   cacheBytes += bytes;
   while (cache.size > CACHE_LIMIT || cacheBytes > CACHE_BYTES) {
@@ -180,12 +193,68 @@ function cached(key: string, compute: () => Rendered): Rendered {
     cacheBytes -= (oldest.length + cache.get(oldest)!.html.length) * 2;
     cache.delete(oldest);
   }
+}
+
+// The trailing block of a document changes on every streamed frame, and its text is part of its key: cached like the
+// others, each revision would take an entry and push settled blocks out. Trailing blocks live in their own few slots
+// instead, one per document: a later revision of the same document (its source starts with the earlier source)
+// replaces the earlier one. A slot that many newer documents pushed out has stopped changing and joins the block cache.
+const TAIL_SLOTS = 32;
+const TAIL_BYTES = 2 * 1024 * 1024;
+interface TailSlot { src: string; key: string; entry: Rendered; bytes: number }
+let tails: TailSlot[] = [];
+let tailBytes = 0;
+
+function cachedTail(src: string, key: string, compute: () => Rendered): Rendered {
+  const settled = cache.get(key);
+  if (settled !== undefined) {
+    cache.delete(key);
+    cache.set(key, settled);
+    return settled;
+  }
+  const at = tails.findIndex(slot => slot.key === key);
+  if (at >= 0) {
+    const [slot] = tails.splice(at, 1);
+    tails.push(slot);
+    return slot.entry;
+  }
+  const entry = compute();
+  // Earlier revisions of this document are superseded, whichever block was trailing then.
+  tails = tails.filter(slot => {
+    if (!src.startsWith(slot.src)) return true;
+    tailBytes -= slot.bytes;
+    return false;
+  });
+  // A slot holds the document source as well: a very large document is rendered without keeping its trailing block.
+  const bytes = (src.length + key.length + entry.html.length) * 2;
+  if (bytes > MAX_ENTRY_BYTES) return entry;
+  tails.push({ src, key, entry, bytes });
+  tailBytes += bytes;
+  while (tails.length > TAIL_SLOTS || tailBytes > TAIL_BYTES) {
+    const old = tails.shift()!;
+    tailBytes -= old.bytes;
+    store(old.key, old.entry);
+  }
   return entry;
+}
+
+/** Entry counts of the block cache and the trailing-block slots (tests and diagnostics). */
+export function markdownCacheStats(): { entries: number; tails: number } {
+  return { entries: cache.size, tails: tails.length };
+}
+
+/** Drops every cached block (tests). */
+export function resetMarkdownCache(): void {
+  cache.clear();
+  cacheBytes = 0;
+  tails = [];
+  tailBytes = 0;
 }
 
 /** Whole-document path, for documents whose blocks cannot be rendered independently. */
 export function renderWhole(src: string): string {
-  return cached("doc\u0000" + src, () => {
+  // A whole document is its own trailing block: while it streams, each revision replaces the one before.
+  return cachedTail(src, "doc\u0000" + src, () => {
     try {
       highlightRemaining = HIGHLIGHT_BUDGET;
       return { html: sanitizeHtml(marked.parse(src, { async: false }) as string), highlighted: 0 };
@@ -210,16 +279,22 @@ function renderBlocks(src: string): readonly string[] {
   const links = Object.keys(tokens.links).length ? JSON.stringify(tokens.links) : "";
   const blocks: string[] = [];
   let budget = HIGHLIGHT_BUDGET;
-  for (const token of tokens) {
+  let lastIndex = tokens.length - 1;
+  while (lastIndex >= 0 && (tokens[lastIndex].type === "space" || tokens[lastIndex].type === "def")) lastIndex--;
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
     if (token.type === "space" || token.type === "def") continue;
     // The highlight budget is shared across blocks in document order, so it is
     // part of the key: an identical block later in a long reply may get less.
     const start = budget;
-    const entry = cached(`${start}\u0000${token.type}\u0000${links}\u0000${token.raw}`, () => {
+    const key = `${start}\u0000${token.type}\u0000${links}\u0000${token.raw}`;
+    const compute = () => {
       highlightRemaining = start;
       const html = sanitizeHtml(marked.parser([token]));
       return { html, highlighted: start - highlightRemaining };
-    });
+    };
+    // The trailing block is the one that still grows while a reply streams: it goes to the tail slots, not the block cache.
+    const entry = index === lastIndex ? cachedTail(src, key, compute) : cached(key, compute);
     budget = start - entry.highlighted;
     if (entry.html) blocks.push(entry.html);
   }

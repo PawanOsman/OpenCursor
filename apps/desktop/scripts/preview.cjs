@@ -63,6 +63,6 @@ http.createServer((req, res) => {
   }
   const file = path.join(dist, path.normalize(url.pathname).replace(/^([\\/])+/, ''));
   if (!file.startsWith(dist) || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
-  res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : 'image/png');
+  res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.woff2') ? 'font/woff2' : 'image/png');
   fs.createReadStream(file).pipe(res);
 }).listen(port, '127.0.0.1', () => console.log(`Desktop preview: http://127.0.0.1:${port}`));

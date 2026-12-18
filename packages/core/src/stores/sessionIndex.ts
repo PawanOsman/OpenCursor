@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { atomicWrite } from "./durableFiles";
 import { logError } from "../logging";
+import { readTranscript } from "./transcriptFile";
 import { folderDisplayName } from "../shared/sessionFolders";
 import { FOLDER_META_KEY, SESSION_SIDECAR_FILE, type FolderBackend, type FolderMeta, type SessionSidecar, type SessionSidecarEntry } from "./folderBackend";
 
@@ -168,8 +169,9 @@ export class SessionIndex {
       try {
         const file = path.join(this.dir(key), "conversations", transcriptFileName(session.id));
         if ((await fs.stat(file)).size > RECOVERY_MAX_BYTES) continue;
-        const body = JSON.parse(await fs.readFile(file, "utf8")) as { runEvents?: { type?: string; data?: { workspaceRoot?: unknown } }[] };
-        for (const event of body.runEvents ?? []) {
+        // The shared reader: a transcript is its base file plus a journal of later saves (transcriptFile.ts).
+        const body = (await readTranscript(file)).body as { runEvents?: { type?: string; data?: { workspaceRoot?: unknown } }[] };
+        for (const event of Array.isArray(body.runEvents) ? body.runEvents : []) {
           const candidate = event?.type === "run-start" ? event.data?.workspaceRoot : undefined;
           if (typeof candidate === "string" && candidate && this.backend.keyFor(candidate) === key) return candidate;
         }

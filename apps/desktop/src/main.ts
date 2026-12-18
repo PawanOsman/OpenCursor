@@ -7,6 +7,9 @@
  * Licensed under the MIT License. See LICENSE file in the project root.
  */
 
+// Must stay the first import: when ssh starts this executable as its askpass helper (--opencursor-askpass), this module answers and
+// exits before any other module of the bundle runs (no data folder, no single-instance lock, no window). See askpassBoot.ts.
+import "./askpassBoot";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol } from "electron";
 import { Attention, dotBitmap } from "./attention";
 import { watchAppearance, windowColors } from "./appearance";
@@ -84,6 +87,7 @@ import { PortableController } from "./portable/portableController";
 import { showUnlockWindow } from "./portable/unlockWindow";
 import { setPortableKeysHost } from "@opencursor/core/shared/portableKeysHost";
 import { remoteViewOf, TAKEOVER_CHANNEL, VIEW_STATE_CHANNEL, ViewRouter } from "./web/viewRouter";
+import { READY_CHANNEL } from "./startupChannels";
 import { RemoteAccess } from "./web/remoteAccess";
 import { browseFolders } from "./web/folderBrowser";
 import { setRemoteAccessHost } from "@opencursor/core/shared/remoteAccessHost";
@@ -526,10 +530,23 @@ async function main() {
   listen(ipcHost, "desktop:settings:post", (event, message) => settingsBridge.receive(message, remoteViewOf(event) !== undefined));
   // Main-window prompt channel pair: the chat window announces its prompt host, then answers questions by id.
   listen(ipcHost, "desktop:prompt:ready", () => mainPrompts.ready());
-  listen(ipcHost, "desktop:prompt:result", (_event, id, value) => mainPrompts.receive(id, value));
+  listen(ipcHost, "desktop:prompt:result", (event, id, value) => mainPrompts.receive(id, value, remoteViewOf(event) !== undefined));
   mainWindow.webContents.on("did-start-navigation", details => { if (details.isMainFrame && !details.isSameDocument) mainPrompts.reset(); });
   // A crashed renderer has no prompt host until it reloads and announces itself again; questions stay queued for it.
   mainWindow.webContents.on("render-process-gone", () => mainPrompts.reset());
+  mainWindow.on("close", event => {
+    if (!quitting) { event.preventDefault(); app.quit(); }
+  });
+  // The page loads and paints while the services start: its script is large, and the window used to stay hidden for both.
+  // What the page sends waits in the preload until the services are up (desktop:ready), apart from the few channels above
+  // that are already registered and need none of them.
+  let servicesUp!: () => void;
+  const servicesReady = new Promise<void>(resolve => { servicesUp = resolve; });
+  ipcMain.handle(READY_CHANNEL, event => { validSender(event); return servicesReady; });
+  const loaded = mainWindow.loadFile(bridge.file);
+  loaded.catch(() => undefined);
+  // Server mode keeps the window hidden: it only stands in for the desktop view while no browser is signed in.
+  if (!smoke && !serverMode) void loaded.then(() => { if (!mainWindow.isDestroyed()) mainWindow.show(); }, () => undefined);
   await initializeServices();
   // The no-folder smoke talks to a local mock provider so a real message can go through the agent loop.
   const foldersSmoke = smoke && process.env.OPENCURSOR_SMOKE_FOLDERS === "1";
@@ -548,7 +565,8 @@ async function main() {
     bridge.panel.webview.postMessage = async (message: unknown) => { smokeMessages.push(message); if (smokeMessages.length > 2000) smokeMessages.shift(); return deliver(message); };
   }
   sidebar.resolveWebviewView(bridge.panel as unknown as Host.WebviewView, {} as Host.WebviewViewResolveContext, { isCancellationRequested: false } as Host.CancellationToken);
-  await mainWindow.loadFile(bridge.file);
+  servicesUp();
+  await loaded;
   if (smoke) {
     await new Promise(resolve => setTimeout(resolve, 1000));
     const result = await mainWindow.webContents.executeJavaScript(`(async () => ({ state: await window.desktop.state(), composer: !!document.querySelector('textarea, [contenteditable="true"]'), layout: ${LAYOUT_EXPRESSION}, text: document.body.innerText, isolated: typeof require === 'undefined' && typeof process === 'undefined' }))()`);
@@ -624,12 +642,7 @@ async function main() {
     console.log("DESKTOP_CLEANUP_OK");
     quitting = true; app.quit(); return;
   }
-  // Server mode keeps the window hidden: it only stands in for the desktop view while no browser is signed in.
-  if (!serverMode) mainWindow.show();
   starting = false;
-  mainWindow.on("close", event => {
-    if (!quitting) { event.preventDefault(); app.quit(); }
-  });
 }
 /** Chromium still holds profile files while quitting, so a short-lived detached shell command (it exits by itself) retries the delete. */
 function removeAfterExit(target: string): void {

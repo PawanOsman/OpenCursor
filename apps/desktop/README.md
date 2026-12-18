@@ -78,7 +78,7 @@ Settings has a **Remote access** page. When enabled, the app serves its web view
 
 ## Server mode (no display, run as a service)
 
-`opencursor --server` (or `OPENCURSOR_SERVER=1`) runs the app without a visible window. It starts the web server on `0.0.0.0` by itself, and the Cloudflare tunnel too if you ask, so you use OpenCursor from a browser. The desktop window and Settings > Remote access are not needed (and a signed-in browser cannot change them).
+`opencursor --server` (or `OPENCURSOR_SERVER=1`) runs the app without a visible window. It starts the web server by itself, on `127.0.0.1` unless you set a host, and the Cloudflare tunnel too if you ask, so you use OpenCursor from a browser. To reach it from other machines set the host (for example `--host 0.0.0.0`), put a reverse proxy in front, or use the tunnel. The desktop window and Settings > Remote access are not needed (and a signed-in browser cannot change them).
 
 **Install on a Linux server (x64 or arm64, systemd):**
 
@@ -86,15 +86,16 @@ Settings has a **Remote access** page. When enabled, the app serves its web view
 curl -fsSL https://raw.githubusercontent.com/PawanOsman/OpenCursor/main/scripts/install-server.sh | sudo bash
 ```
 
-It downloads the latest release, checks its SHA-256, installs it to `/opt/opencursor`, creates an `opencursor` service account and a systemd service on `0.0.0.0:4317` with a random 12-character token, and prints the sign-in link. Options go after `bash -s --`: `--port N`, `--tunnel`, `--version TAG`, `--user NAME`, `--uninstall` (add `--purge` to delete the data). Running it again upgrades and keeps the configuration. The release must be one that includes server mode.
+It downloads the latest release, checks its SHA-256, installs it to `/opt/opencursor`, creates an `opencursor` service account and a systemd service on `0.0.0.0:4317` with a random 12-character token (the script sets the host itself, so this install is reachable from the network), and prints the sign-in link. Options go after `bash -s --`: `--port N`, `--tunnel`, `--version TAG`, `--user NAME`, `--uninstall` (add `--purge` to delete the data). Running it again upgrades and keeps the configuration. The release must be one that includes server mode.
 
 Settings come from the command line, then environment variables, then `~/.opencursor/server.json` (or the file named by `--config` / `OPENCURSOR_SERVER_CONFIG`):
 
 | File key | Environment variable | Flag | Default |
 | --- | --- | --- | --- |
-| `host` | `OPENCURSOR_SERVER_HOST` | `--host` | `0.0.0.0` |
+| `host` | `OPENCURSOR_SERVER_HOST` | `--host` | `127.0.0.1` |
 | `port` | `OPENCURSOR_SERVER_PORT` | `--port` | `4317` (1024 to 65535) |
 | `tunnel` | `OPENCURSOR_SERVER_TUNNEL` | `--tunnel` / `--no-tunnel` | `false` |
+| `trustProxy` | `OPENCURSOR_SERVER_TRUST_PROXY` | `--trust-proxy` / `--no-trust-proxy` | `false` (set it behind a reverse proxy on the same machine, so sign-in attempts are counted per visitor) |
 | `cloudflaredPath` | `OPENCURSOR_CLOUDFLARED_PATH` | `--cloudflared` | found automatically |
 | `token` | `OPENCURSOR_SERVER_TOKEN` | | generated and stored |
 | `workspace` | `OPENCURSOR_SERVER_WORKSPACE` | `--workspace` | the folder the last run had open |
@@ -104,7 +105,7 @@ Settings come from the command line, then environment variables, then `~/.opencu
 { "host": "0.0.0.0", "port": 4317, "tunnel": false, "workspace": "/srv/project", "token": "Ab3dE6gH9kLm" }
 ```
 
-On start it prints the sign-in link(s) (a generated token is part of the link; a token you set is never printed). A server with no desktop session has no OS credential store, so provider keys and the generated token are encrypted with a key file `secret.key` (mode 0600) in the data folder: this keeps them out of backups and stray copies, but not from someone who can read that user's files.
+On start it prints the addresses it listens on. A generated token is never printed: the sign-in link(s) that contain it are written to `server-sign-in.txt` (mode 0600) in the data folder, and the log names that file. A token you set is not written anywhere. A warning is printed when the host is not a loopback address. A server with no desktop session has no OS credential store, so provider keys and the generated token are encrypted with a key file `secret.key` (mode 0600) in the data folder: this keeps them out of backups and stray copies, but not from someone who can read that user's files.
 
 Linux without a display: Electron still needs a graphics backend. Use `scripts/opencursor-server.sh`, which adds `--ozone-platform=headless --disable-gpu` when there is no `DISPLAY` or `WAYLAND_DISPLAY` (or run the app under `xvfb-run -a opencursor --server`). Run it as a normal user, not root. The server speaks plain HTTP: anyone who can reach the port can try the token, so put it behind a firewall, a VPN or an HTTPS reverse proxy, or use the tunnel (HTTPS).
 

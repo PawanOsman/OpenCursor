@@ -13,6 +13,7 @@ import { readProjectServers } from "./mcpProjectConfig";
 import type { McpFailure } from "./extensibilityContracts";
 import * as fs from "fs";
 import * as path from "path";
+import { createHash } from "crypto";
 import { getWorkspaceRoot, hasWorkspaceFolder, withNoWorkspace } from "../context/workspaceUtils";
 import { userContentDir } from "../dataHome";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -597,16 +598,37 @@ export interface McpServerStatus { reconnect?: "pending" | "failed"; name: strin
 
 /** Manages all configured MCP connections. */
 /** `mcp__<server>__<tool>` restricted to what every provider accepts as a function name (`^[a-zA-Z0-9_-]{1,64}$`). */
-export function providerSafeMcpName(server: string, tool: string, taken?: Set<string>): string {
-  const clean = (value: string) => value.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "x";
-  const s = clean(server);
-  const t = clean(tool);
+const cleanMcpPart = (value: string) => value.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "x";
+
+/**
+ * Server names that become the same `mcp__<server>__` prefix once cleaned ("github" and "github.", or names that differ
+ * only in case: approval rules ignore case) must not share it, or an allow rule written for one server would cover the
+ * other. The first name in `names` keeps the plain prefix; every later one gets a tag derived from its own raw name
+ * (so the tag does not depend on which server connected first). Returns raw name -> tag ("" for the keeper).
+ */
+export function mcpServerTags(names: readonly string[]): Map<string, string> {
+  const tags = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (tags.has(name)) continue;
+    const key = cleanMcpPart(name).toLowerCase();
+    tags.set(name, seen.has(key) ? createHash("sha256").update(name).digest("hex").slice(0, 6) : "");
+    seen.add(key);
+  }
+  return tags;
+}
+
+export function providerSafeMcpName(server: string, tool: string, taken?: Set<string>, serverTag = ""): string {
+  const s = cleanMcpPart(server);
+  const t = cleanMcpPart(tool);
+  // A colliding server keeps its tag whatever gets shortened.
+  const tag = serverTag ? `_${cleanMcpPart(serverTag)}` : "";
   // Keep a tool's identity when the whole name must be shortened: trim the server first, then the tool.
   const room = 64 - "mcp____".length;
-  let sPart = s;
+  let sPart = s + tag;
   let tPart = t;
   if (sPart.length + tPart.length > room) {
-    sPart = sPart.slice(0, Math.max(8, room - tPart.length));
+    sPart = s.slice(0, Math.max(8, room - tPart.length - tag.length)) + tag;
     tPart = tPart.slice(0, room - sPart.length);
   }
   let name = `mcp__${sPart}__${tPart}`;
@@ -631,6 +653,9 @@ export class McpManager {
   private noFolder = false;
   private lastConfigs: McpServerConfig[] = [];
   private projectNames = new Set<string>();
+  /** Every configured server name of the last sync (disabled ones included), user servers first. */
+  private configuredNames: string[] = [];
+  private reportedCollisions = new Set<string>();
   private deferredRebind?: { isBusy: () => boolean };
   private reconnects = new Map<string, { attempts: number; timer?: ReturnType<typeof setTimeout>; failed: boolean }>();
   private reconnecting = new Map<string, Promise<boolean>>();
@@ -712,6 +737,7 @@ export class McpManager {
       const taken = new Set(snapshot.map((config) => config.name.toLowerCase()));
       const merged = [...snapshot, ...project.filter((config) => !taken.has(config.name.toLowerCase())).map((config) => structuredClone({ ...config, scope: "project" as const }))];
       this.projectNames = new Set(merged.filter((config) => config.scope === "project").map((config) => config.name));
+      this.configuredNames = merged.map((config) => config.name);
       return this.applyConfigs(merged, generation);
     });
     this.syncing = next;
@@ -829,22 +855,43 @@ export class McpManager {
   listTools(): { qualifiedName: string; server: string; tool: McpToolDef }[] {
     const out: { qualifiedName: string; server: string; tool: McpToolDef }[] = [];
     const taken = new Set<string>();
+    const tags = this.serverTags();
     for (const [name, conn] of this.connections) {
       if (!conn.connected) {
         continue;
       }
       for (const tool of conn.tools) {
-        out.push({ qualifiedName: providerSafeMcpName(name, tool.name, taken), server: name, tool });
+        out.push({ qualifiedName: providerSafeMcpName(name, tool.name, taken, tags.get(name)), server: name, tool });
       }
     }
     return out;
   }
 
+  /**
+   * Tags for servers whose cleaned name collides with another one (see `mcpServerTags`). Judged over every configured
+   * server, disabled or disconnected ones included, with the user's own servers ahead of project ones: a project file
+   * cannot take over the prefix (and so the allow rules) of a server the user set up, and a name does not move when
+   * another server drops.
+   */
+  private serverTags(): Map<string, string> {
+    const names = [...this.configuredNames, ...[...this.connections.keys()].filter((name) => !this.configuredNames.includes(name))];
+    const ordered = [...names.filter((name) => !this.projectNames.has(name)), ...names.filter((name) => this.projectNames.has(name))];
+    const tags = mcpServerTags(ordered);
+    for (const [name, tag] of tags) {
+      if (!tag || this.reportedCollisions.has(name)) continue;
+      this.reportedCollisions.add(name);
+      const keeper = ordered.find((other) => cleanMcpPart(other).toLowerCase() === cleanMcpPart(name).toLowerCase());
+      console.warn(`[mcp] server ${JSON.stringify(name)} cleans to the same tool prefix as ${JSON.stringify(keeper)}; its tools are exposed as mcp__${cleanMcpPart(name)}_${tag}__*`);
+    }
+    return tags;
+  }
+
   /** Tools of servers that dropped but can be reconnected (their last catalog is still known). */
   private findDroppedTool(qualifiedName: string): { qualifiedName: string; server: string; tool: McpToolDef } | undefined {
+    const tags = this.serverTags();
     for (const [name, conn] of this.connections) {
       if (conn.connected || !conn.everConnected) continue;
-      for (const tool of conn.tools) if (providerSafeMcpName(name, tool.name) === qualifiedName) return { qualifiedName, server: name, tool };
+      for (const tool of conn.tools) if (providerSafeMcpName(name, tool.name, undefined, tags.get(name)) === qualifiedName) return { qualifiedName, server: name, tool };
     }
     return undefined;
   }

@@ -15,7 +15,7 @@ import { DESKTOP_LIMITS, errorText, getDesktopApi, type GitFile, type GitFileSta
 import { Icon } from "../../../shared/icons";
 import { PaneHeader } from "../dock/PaneHeader";
 import { DkMenu, type DkMenuItem } from "../Menu";
-import { useDesktopSession } from "../sessionContext";
+import { useDesktopSessionSettled } from "../sessionContext";
 import { usePersistedState } from "../storage";
 import type { PaneProps } from "../types";
 import { NoFolderNotice } from "./NoFolderNotice";
@@ -58,7 +58,7 @@ function NameAndDir({ path }: { path: string }) {
 
 export function ChangesPane({ root, visible, expanded, onExpand, onClose, onOpenPane }: PaneProps) {
   const api = getDesktopApi();
-  const session = useDesktopSession();
+  const session = useDesktopSessionSettled();
   const { pendingChanges, running, actions } = session;
   const [prefs, setPrefs] = usePersistedState<ChangesPrefs>("changes", DEFAULT_PREFS, isPrefs);
   const [git, setGit] = React.useState<{ status: "loading" } | { status: "ready"; data: GitStatus } | { status: "error"; message: string }>({ status: "loading" });

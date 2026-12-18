@@ -31,6 +31,8 @@ export interface PendingApproval {
 
 /** State for one independent agent run, keyed by conversation id. */
 export interface RunSession {
+  /** The run has ended and saved its transcript: `turns` and `history` are empty and must not be saved again. */
+  released?: boolean;
   /** Resolves only after the run and its cleanup have finished. */
   done: Promise<void>;
   resolveDone: () => void;

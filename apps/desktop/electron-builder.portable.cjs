@@ -14,10 +14,9 @@ const base = require('./package.json').build;
 
 module.exports = {
   ...base,
-  // electronFuses (hardened Electron binary) is inherited from base. runAsNode and enableNodeOptionsEnvironmentVariable stay on for now:
-  // the packaged exe is also the ssh askpass helper (packages/core/src/remote/askpass.ts, sshBinary.ts: ELECTRON_RUN_AS_NODE and, on
-  // Windows, a NODE_OPTIONS preload), so turning them off would break SSH password prompts. Switch both off once that helper no longer
-  // runs through the app's own executable.
+  // electronFuses (hardened Electron binary) is inherited from base. runAsNode and enableNodeOptionsEnvironmentVariable are off:
+  // the ssh askpass helper is its own small program on Windows (resources/askpass/oc-askpass.exe) and a helper mode of the app
+  // elsewhere (packages/core/src/remote/askpass.ts), so nothing runs the app's executable as Node.
   electronFuses: { ...base.electronFuses },
   // Separate output so the installer and the default unpacked build in release/ stay untouched.
   directories: { ...base.directories, output: 'release/portable' },

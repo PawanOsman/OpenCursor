@@ -17,7 +17,7 @@ import { DESKTOP_LIMITS, errorCode, errorText, getDesktopApi, previewMimeFor, ty
 import { Icon } from "../../../shared/icons";
 import { PaneHeader } from "../dock/PaneHeader";
 import { DkMenu, type DkMenuItem } from "../Menu";
-import { insertComposerMention, useDesktopSession } from "../sessionContext";
+import { insertComposerMention, useDesktopSessionSettled } from "../sessionContext";
 import { usePersistedState } from "../storage";
 import type { PaneProps } from "../types";
 import { NoFolderNotice } from "./NoFolderNotice";
@@ -58,7 +58,7 @@ const AUTO_REFRESH_GAP_MS = 1500;
 
 export function FilesPane({ root, visible, expanded, onExpand, onClose, request }: PaneProps) {
   const api = getDesktopApi();
-  const session = useDesktopSession();
+  const session = useDesktopSessionSettled();
   const [prefs, setPrefs] = usePersistedState<FilesPrefs>("files", DEFAULT_PREFS, isPrefs);
   const [dirs, setDirs] = React.useState<Record<string, DirState>>({});
   const [openDirs, setOpenDirs] = React.useState<ReadonlySet<string>>(() => new Set());

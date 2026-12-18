@@ -518,6 +518,18 @@ export function isToolCountdownActive(block: ToolBlock): boolean {
   return block.status === "running";
 }
 
+// One timer for every running countdown (dozens of tools can run at once), stopped when the last one ends.
+const countdownTicks = new Set<() => void>();
+let countdownTimer: number | undefined;
+function subscribeCountdownTick(tick: () => void): () => void {
+  countdownTicks.add(tick);
+  countdownTimer ??= window.setInterval(() => { for (const listener of [...countdownTicks]) listener(); }, 250);
+  return () => {
+    countdownTicks.delete(tick);
+    if (!countdownTicks.size && countdownTimer !== undefined) { window.clearInterval(countdownTimer); countdownTimer = undefined; }
+  };
+}
+
 /**
  * Live display of the extension host's timeout deadline. The host exclusively
  * owns cancellation so webview timer throttling cannot race tool completion.
@@ -545,8 +557,7 @@ export function useToolCountdown(block: ToolBlock): number | null {
       setLeft(sec);
     };
     tick();
-    const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
+    return subscribeCountdownTick(tick);
   }, [budget, hostStarted, running, block.callId, block.status, block.subStatus, block.timeoutMs, block.name]);
 
   if (!running || !budget || left == null) return null;
@@ -901,12 +912,18 @@ function editPreview(name: string, i: any): string {
   return "";
 }
 
+/** Keeps the card's actions object stable, so the memoised progress view only renders when its snapshot changes. */
+function WorkflowCardHost({ block, onOpenSubagent }: { block: ToolBlock; onOpenSubagent?: (callId: string) => void }) {
+  const actions = React.useMemo(() => ({ onOpenAgent: onOpenSubagent }), [onOpenSubagent]);
+  return <WorkflowCard block={block} actions={actions} />;
+}
+
 function ToolCardInner({ block, onImplement, onOpenSubagent, awaitingApproval }: { block: ToolBlock; onImplement?: (path: string) => void; onOpenSubagent?: (callId: string) => void; awaitingApproval?: boolean }) {
   if (block.name === "write_plan" || block.name === "WritePlan") return <PlanCard block={block} onImplement={onImplement} />;
   if (block.name === "ask_question" || block.name === "AskQuestion") return <QuestionCard block={block} />;
   if (block.name === "read_file" || block.name === "Read") return <ReadLine block={block} />;
   if (block.name === "PresentFiles") return <OutputFilesCard block={block} />;
-  if (block.name === "Workflow") return <WorkflowCard block={block} actions={{ onOpenAgent: onOpenSubagent }} />;
+  if (block.name === "Workflow") return <WorkflowCardHost block={block} onOpenSubagent={onOpenSubagent} />;
   if (block.name === "todo_write" || block.name === "todo_read" || block.name === "TodoWrite" || block.name === "TodoRead") return <TodoList block={block} />;
   if (block.name === "task" || block.name === "Task") return <SubagentCard block={block} onOpen={onOpenSubagent} awaitingApproval={awaitingApproval} />;
 

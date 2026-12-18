@@ -36,7 +36,7 @@ export interface ChromeBarProps {
   showLead?: boolean;
 }
 
-export function ChromeLead({ controller, sidebarOpen, nav, onToggleSidebar, onNew, onOpenFolder, onRecentFolder, onCloseFolder, onSettings, onNewInFolder, sessionMenu, groupBy }: Omit<ChromeBarProps, "children" | "showLead">) {
+function ChromeLeadView({ controller, sidebarOpen, nav, onToggleSidebar, onNew, onOpenFolder, onRecentFolder, onCloseFolder, onSettings, onNewInFolder, sessionMenu, groupBy }: Omit<ChromeBarProps, "children" | "showLead">) {
   const [menu, setMenu] = React.useState(false);
   const menuButton = React.useRef<HTMLButtonElement>(null);
   const lastFocus = React.useRef<HTMLElement | null>(null);
@@ -67,6 +67,9 @@ export function ChromeLead({ controller, sidebarOpen, nav, onToggleSidebar, onNe
     </>
   );
 }
+
+// Memoised: the window frame renders on every streamed frame of the chat, and this part does not depend on the transcript.
+export const ChromeLead = React.memo(ChromeLeadView);
 
 export function ChromeBar({ showLead = true, children, ...lead }: ChromeBarProps) {
   return (

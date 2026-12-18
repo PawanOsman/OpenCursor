@@ -9,9 +9,9 @@
 
 // The desktop implementation of core's BrowserHost: agent tabs on the shared in-app browser, the Browser tool dispatcher,
 // the Settings > Browser RPC, and the wiring of settings into the browser sessions.
-import { confineRealPath } from "./confinePath";
+import { confineRealPath, resolveUploadPath } from "./confinePath";
+import { isPlainLocalPath, listWorktrees } from "../guard";
 import { app, nativeImage, safeStorage, session, type Session, type WebContents } from "electron";
-import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { BROWSER_OBSERVE_ACTIONS, type BrowserElementPayload, type BrowserHost, type BrowserResult } from "@opencursor/core/agent/browser/types";
@@ -245,7 +245,13 @@ export function registerBrowser(opts: RegisterBrowserOptions): () => Promise<voi
       settings: () => ({ snapshotMaxChars: store.get().agent.snapshotMaxChars, actionTimeoutMs: store.get().agent.actionTimeoutMs }),
       processImage: async (png, o) => processImage(png, o),
       printToPdf: async a => v.view.webContents.printToPDF({ landscape: a.landscape === true, printBackground: a.print_background !== false, ...(typeof a.page_ranges === "string" ? { pageRanges: a.page_ranges } : {}), preferCSSPageSize: true }),
-      fileOk: p => { try { if (!path.isAbsolute(p)) return `upload path must be absolute: ${p}`; const st = fs.statSync(p); if (!st.isFile()) return `${p} is not a file`; if (st.size > 200 * 1024 * 1024) return `${p} is larger than 200 MB`; return undefined; } catch { return `file not found: ${p}`; } },
+      // upload_file hands a local file to a web page, and the path is the model's: only the workspace (and its git worktrees) and the
+      // downloads folders are readable, so a page or a prompt injection cannot make the agent send a key or a profile file.
+      resolveUpload: async (p, workspaceRoot) => {
+        const local = workspaceRoot && isPlainLocalPath(workspaceRoot) ? workspaceRoot : undefined;
+        const worktrees = local ? await listWorktrees(local).catch(() => []) : [];
+        return resolveUploadPath(p, [...(local ? [local] : []), ...worktrees, ctx.downloadsDir(), settingsDownloadsDir(), path.join(dir, "downloads")]);
+      },
     });
   };
 

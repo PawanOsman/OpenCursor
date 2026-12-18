@@ -132,11 +132,20 @@ export function ApprovalCard({
   );
 }
 
-/** All approval cards of a policy, one per agent action type. */
+/**
+ * The actions a rule set gets a card for: the types it holds. Settings passes the whole policy (every action); a session's
+ * own rules hold the six AGENT_RULE_TYPES, so its dialog has no "Other Conversations" card: that rule is global only, and
+ * a value chosen there would be dropped when the session rules are saved.
+ */
+export function approvalActionsFor(policy: RulePolicy): typeof APPROVAL_ACTIONS {
+  return APPROVAL_ACTIONS.filter((action) => Object.prototype.hasOwnProperty.call(policy, action.type));
+}
+
+/** The approval cards of a rule set, one per action type it holds. */
 export function ApprovalRulesEditor<P extends RulePolicy>({ policy, onChange }: { policy: P; onChange: (policy: P) => void }) {
   return (
     <>
-      {APPROVAL_ACTIONS.map((action) => (
+      {approvalActionsFor(policy).map((action) => (
         <ApprovalCard key={action.type} action={action} policy={policy} onChange={(next) => onChange(next as P)} />
       ))}
     </>

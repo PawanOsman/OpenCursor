@@ -30,6 +30,8 @@ import { RenderBoundary } from "./components/RenderBoundary";
 import { MessageActions } from "./components/MessageActions";
 import { WorkingSection } from "./components/WorkingSection";
 import { splitWork, hasLiveWork } from "./workPresentation";
+import { scrollShift, type HeightChange } from "./turnWindow";
+import { useTurnWindow, UNMOUNTED_ATTRIBUTE, type TurnWindowView } from "./useTurnWindow";
 import { QueuedMessageRow } from "./components/QueuedMessageRow";
 import { ThinkingStatus } from "../shared/ThinkingStatus";
 import { StaggerReveal, TextSwap } from "../shared/TextTransitions";
@@ -41,6 +43,8 @@ import { applyAccent } from "../shared/accentColor";
 import { WorkflowDialog, GoalBanner, VerificationCard } from "./components/Workflow";
 import type { BackgroundJob } from "./types";
 import { deriveTasks } from "./desktop/panes/tasksModel";
+import { reuseTurns, sameListMap } from "./turnReuse";
+import { createDraftSync } from "./draftSync";
 import { RunningTasks, type BackgroundOutput } from "./components/RunningTasks";
 import type { AgentEvent, ApprovalMode, ApprovalPolicy, ApprovalRequestInfo, AssistantBlock, AssistantTurn, Attachment, ConversationSummary, ErrorBlock, InMessage, MentionItem, Mode, ModelDef, ModelOption, ModelsStatus, OutMessage, PendingChangeInfo, PersonaInfo, TeamInfo, ThinkingBlock, ToolBlock, Turn, UserTurn } from "./types";
 import type { SessionSettingPatch, SessionStateView } from "@opencursor/core/shared/sessionSettings";
@@ -214,6 +218,17 @@ function groupTurns(turns: Turn[]): { turn: Turn; index: number }[][] {
   });
   return groups;
 }
+
+type TurnGroup = { turn: Turn; index: number }[];
+const NO_PINS: Record<string, unknown> = {};
+/** Whether one of these blocks, at any depth, is a tool call named in `calls` (a pending approval shows on that call's card). */
+function holdsCall(blocks: AssistantBlock[], calls: Record<string, unknown>, tasks: Record<string, unknown>): boolean {
+  return blocks.some((block) => block.kind === "tool" && (block.callId in calls || block.callId in tasks
+    || holdsCall(block.subBlocks ?? [], calls, tasks)
+    || (!!block.workflowAgents && Object.values(block.workflowAgents).some((agent) => agent.callId in calls || holdsCall(agent.subBlocks ?? [], calls, tasks)))));
+}
+/** Rough size of a turn group, to decide how many of the newest groups a long conversation opens with. */
+const groupWeight = (group: TurnGroup): number => group.reduce((weight, { turn }) => weight + 1 + ("blocks" in turn ? turn.blocks.length : 0), 0);
 
 // Settled turns keep their blocks array, so joining every response's text on
 // each streaming frame (O(transcript) string building) is avoided.
@@ -677,12 +692,27 @@ const ModelOutputEditContext = React.createContext<{ enabled: boolean; disabled:
   save: (turnIndex: number, blockIndex: number, kind: EditableKind, previousText: string, text: string) => void } | null>(null);
 type EditableKind = "text" | "thinking" | "steering";
 
-/** Index of a rendered block in the stored turn (presentation may re-split the final text). */
-function sourceIndex(turn: AssistantTurn, block: AssistantBlock): number {
-  const exact = turn.blocks.indexOf(block);
-  if (exact >= 0 || block.kind !== "text") return exact;
-  for (let i = turn.blocks.length - 1; i >= 0; i--) if (turn.blocks[i].kind === "text") return i;
-  return -1;
+/**
+ * Index of a rendered block in the stored turn (presentation may re-split the final text).
+ * One lookup table per render of a turn, built on first use, instead of a scan of the turn for every block.
+ */
+function sourceIndexOf(turn: AssistantTurn): (block: AssistantBlock) => number {
+  let positions: Map<AssistantBlock, number> | undefined;
+  let lastText: number | undefined;
+  return (block) => {
+    if (!positions) {
+      positions = new Map();
+      // First position wins, as indexOf would answer.
+      turn.blocks.forEach((item, index) => { if (!positions!.has(item)) positions!.set(item, index); });
+    }
+    const exact = positions.get(block) ?? -1;
+    if (exact >= 0 || block.kind !== "text") return exact;
+    if (lastText === undefined) {
+      lastText = -1;
+      for (let i = turn.blocks.length - 1; i >= 0; i--) if (turn.blocks[i].kind === "text") { lastText = i; break; }
+    }
+    return lastText;
+  };
 }
 
 export function OutputEditor({ initialText, label, onSave, onCancel }: { initialText: string; label: string; onSave: (text: string) => void; onCancel: () => void }) {
@@ -752,22 +782,23 @@ const AssistantContent = React.memo(function AssistantContent({ turn, turnIndex,
     !!approvals[block.callId] || !!taskApprovals[block.callId]?.length ||
     block.status === "running" && (block.name === "AskQuestion" || block.name === "ask_question")
   ));
+  const sourceIndex = sourceIndexOf(turn);
   const render = (blocks: AssistantBlock[], live: boolean) => {
     const items = groupBlocks(blocks);
     return items.map((block, index) => {
       if (block.kind === "explore-group") return <ExploringSection key={index} tools={block.tools}
         live={live && index === items.length - 1} onImplement={onImplement} onOpenSubagent={onOpenSubagent} approvals={approvals} />;
       if (block.kind === "text") return <div className="block-group" key={index}>
-        <EditableOutput turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(turn, block)} kind="text" render={() => <RenderBoundary scope="block" resetKey={block.text} raw={() => block.text}><Markdown text={block.text} /></RenderBoundary>} />
+        <EditableOutput turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(block)} kind="text" render={() => <RenderBoundary scope="block" resetKey={block.text} raw={() => block.text}><Markdown text={block.text} /></RenderBoundary>} />
       </div>;
-      if (block.kind === "thinking") return <EditableOutput key={index} turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(turn, block)} kind="thinking"
+      if (block.kind === "thinking") return <EditableOutput key={index} turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(block)} kind="thinking"
         render={(action) => <ThinkingCard block={block} action={action} />} />;
       if (block.kind === "error") return <div className="block-group" key={index}><ErrorCard block={block} /></div>;
       if (block.kind === "compaction") return <div className="block-group" key={index}><CompactionCard block={block} /></div>;
       if (block.kind === "max-steps") return <div className="block-group" key={index}><MaxStepsCard block={block} running={running} /></div>;
       if (block.kind === "verification") return <VerificationCard key={index} summary={block.summary} />;
       if (block.kind === "steering" && block.source) return <EventNote key={index} source={block.source} text={block.text} />;
-      if (block.kind === "steering") return <EditableOutput key={index} turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(turn, block)} kind="steering"
+      if (block.kind === "steering") return <EditableOutput key={index} turn={turn} turnIndex={turnIndex} blockIndex={sourceIndex(block)} kind="steering"
         render={(action) => <SteeringNote text={block.text} action={action} />} />;
       return <div className="block-group" key={index}>
         <RenderBoundary scope="block" resetKey={block} raw={() => safeStringify(block)}>
@@ -902,6 +933,7 @@ function hasOpenQuestion(turns: Turn[]): boolean {
 }
 const NO_APPROVALS: ApprovalRequestInfo[] = [];
 const NO_TASK_APPROVALS: Record<string, ApprovalRequestInfo[]> = {};
+const NO_BACKGROUND: BackgroundJob[] = [];
 const ACTION_LABEL: Record<ApprovalRequestInfo["actionType"], string> = {
   shell: "Terminal command",
   edits: "File edit",
@@ -1109,11 +1141,30 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   // Shared-draft key: one composer draft follows the user across tabs unless
   // the Per-Tab Composer Drafts setting is on.
   const SHARED_DRAFT = "\u0000shared";
+  // Saving the drafts sends all of them, attachments included: it waits for a pause in typing (see draftSync.ts) and is
+  // flushed when the user leaves the composer or the conversation, so the host never misses the last keystrokes.
+  const draftSync = React.useMemo(() => createDraftSync(() => post({ type: "updateChatWorkspace", state: { drafts: Object.fromEntries(draftsRef.current) } })), []);
+  React.useEffect(() => {
+    const flush = () => draftSync.flush();
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    // Focus leaving any field (the composer included), the window losing focus, the page being hidden or closed.
+    document.addEventListener("focusout", flush, true);
+    window.addEventListener("blur", flush);
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("focusout", flush, true);
+      window.removeEventListener("blur", flush);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+    };
+  }, [draftSync]);
   const setTabDraft = React.useCallback((id: string, d: ComposerDraft) => {
     const empty = !d.text.trim() && d.attachments.length === 0;
     if (empty) draftsRef.current.delete(id);
     else draftsRef.current.set(id, d);
-    if (workspaceReady.current) post({ type: "updateChatWorkspace", state: { drafts: Object.fromEntries(draftsRef.current) } });
+    if (workspaceReady.current) draftSync.schedule();
     // Keep a New Chat tab pinned while its composer has content.
     if (id === "") {
       setOpenTabs((t) => {
@@ -1123,7 +1174,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       });
       setDraftTick();
     }
-  }, []);
+  }, [draftSync]);
   React.useEffect(() => {
     if (workspaceReady.current) post({ type: "updateChatWorkspace", state: { openTabs } });
   }, [openTabs]);
@@ -1165,6 +1216,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   const uiPrefsRef = React.useRef(uiPrefs);
   React.useEffect(() => { uiPrefsRef.current = uiPrefs; }, [uiPrefs]);
   const draftKey = uiPrefs.perTabDrafts ? (activeId ?? "") : SHARED_DRAFT;
+  // Switching conversation or tab: what was typed in the one being left is saved first.
+  React.useEffect(() => () => draftSync.flush(), [activeId, draftKey, draftSync]);
   const [pendingChanges, setPendingChanges] = React.useState<PendingChangeInfo[]>([]);
   // Pending in-chat approval requests, keyed by conversation id.
   const [approvals, setApprovals] = React.useState<Record<string, ApprovalRequestInfo[]>>({});
@@ -1287,6 +1340,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   // when the user returns to the bottom (gesture or the jump button). Mirrored
   // in state so the "scroll to bottom" button can render.
   const stickRef = React.useRef(true);
+  // Set further down, once the turn window exists: records a group's real height as the resize watcher below sees it.
+  const groupMeasuredRef = React.useRef<TurnWindowView["measured"] | undefined>(undefined);
   const [following, setFollowing] = React.useState(true);
   const setStick = React.useCallback((v: boolean) => {
     stickRef.current = v;
@@ -1355,14 +1410,17 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     if (!el || typeof ResizeObserver === "undefined") return;
     const heights = new WeakMap<Element, number>();
     const skipped = new WeakMap<Element, boolean>();
-    // Whether the browser is skipping this turn's contents (content-visibility: auto), asked through a child because the check covers ancestors.
+    // Whether this turn stands at an estimated height: it is not mounted (long conversations mount old turns as they come near), or the browser
+    // is skipping its contents (content-visibility: auto), asked through a child because the check covers ancestors.
     const isSkipped = (group: Element) => {
+      if (group.hasAttribute(UNMOUNTED_ATTRIBUTE)) return true;
       const child = group.firstElementChild;
       return !!child && typeof child.checkVisibility === "function" && !child.checkVisibility({ contentVisibilityAuto: true });
     };
     const observer = new ResizeObserver((entries) => {
       const top = el.getBoundingClientRect().top;
-      let shift = 0;
+      const width = el.offsetWidth;
+      const changes: HeightChange[] = [];
       for (const entry of entries) {
         const group = entry.target;
         const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
@@ -1371,10 +1429,12 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
         const nowSkipped = isSkipped(group);
         heights.set(group, height);
         skipped.set(group, nowSkipped);
+        if (!nowSkipped) groupMeasuredRef.current?.(group, height, width);
         if (before === undefined || before === height) continue;
         const rect = group.getBoundingClientRect();
-        if (rect.bottom <= top + 1 || (wasSkipped !== nowSkipped && rect.top < top)) shift += height - before;
+        changes.push({ before, after: height, top: rect.top, bottom: rect.bottom, estimateChanged: wasSkipped !== nowSkipped });
       }
+      const shift = scrollShift(changes, top);
       if (shift) el.scrollTop += shift;
     });
     // A turn can change state without changing height; keep the remembered state current so a later resize is not mistaken for that change.
@@ -1382,15 +1442,34 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       const group = event.target as Element;
       requestAnimationFrame(() => requestAnimationFrame(() => skipped.set(group, isSkipped(group))));
     };
-    const groups = () => el.querySelectorAll(".chat-turn-group");
-    const watch = () => groups().forEach((group) => { observer.observe(group); group.addEventListener("contentvisibilityautostatechange", sync); });
-    watch();
-    const mutations = new MutationObserver(watch);
-    mutations.observe(el, { childList: true, subtree: true });
+    // Turn groups are direct children of the list. Each is registered once, when it is added: watching the whole subtree
+    // would run on every streamed frame and walk every group of the transcript each time.
+    const watched = new Set<Element>();
+    const isGroup = (node: Node): node is Element => node.nodeType === 1 && (node as Element).classList.contains("chat-turn-group");
+    const watch = (group: Element) => {
+      if (watched.has(group)) return;
+      watched.add(group);
+      observer.observe(group);
+      group.addEventListener("contentvisibilityautostatechange", sync);
+    };
+    const unwatch = (group: Element) => {
+      if (!watched.delete(group)) return;
+      observer.unobserve(group);
+      group.removeEventListener("contentvisibilityautostatechange", sync);
+    };
+    for (const child of Array.from(el.children)) if (isGroup(child)) watch(child);
+    const mutations = new MutationObserver((records) => {
+      for (const record of records) {
+        record.removedNodes.forEach((node) => { if (isGroup(node) && node.parentNode !== el) unwatch(node); });
+        record.addedNodes.forEach((node) => { if (isGroup(node) && node.parentNode === el) watch(node); });
+      }
+    });
+    mutations.observe(el, { childList: true });
     return () => {
       observer.disconnect();
       mutations.disconnect();
-      groups().forEach((group) => group.removeEventListener("contentvisibilityautostatechange", sync));
+      for (const group of watched) group.removeEventListener("contentvisibilityautostatechange", sync);
+      watched.clear();
     };
   }, []);
 
@@ -1750,7 +1829,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
           break;
         case "modelOutputEdited": {
           const s = sessionsRef.current.get(msg.convId);
-          if (s && !s.running) s.turns = msg.turns;
+          if (s && !s.running) s.turns = reuseTurns(s.turns, msg.turns);
           if (msg.convId === activeIdRef.current) force();
           break;
         }
@@ -1795,7 +1874,8 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
             });
           }
           const s = sessionFor(msg.convId);
-          if (msg.turns) s.turns = msg.turns;
+          // The host sends the whole transcript; keep the turn objects already on screen where they say the same (see turnReuse.ts).
+          if (msg.turns) s.turns = reuseTurns(s.turns, msg.turns);
           s.running = true;
           setAwaitingReply((a) => { if (!a[msg.convId]) return a; const { [msg.convId]: _answered, ...rest } = a; return rest; });
           setUnread((u) => { if (!u[msg.convId]) return u; const { [msg.convId]: _seen, ...rest } = u; return rest; });
@@ -1965,7 +2045,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     sendNow(activeIdRef.current, text, attachments.length ? attachments : undefined, selectedModel, mode);
   };
 
-  const background = backgroundJobs[activeId ?? ""] ?? [];
+  const background = backgroundJobs[activeId ?? ""] ?? NO_BACKGROUND;
   // Subagents, checks and commands still going, beyond the background commands that already have their own rows.
   // A returned call only holds a snapshot of its process, so the host's list of living processes decides whether it is still going.
   const liveJobs = React.useMemo(() => liveShells ? new Set(liveShells[activeId ?? ""] ?? []) : undefined, [liveShells, activeId]);
@@ -2113,8 +2193,9 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     return m;
   }, [activeApprovals]);
   // Nested tool approvals → parent Task callId (shown on the subagent card).
+  const taskApprovalsRef = React.useRef(NO_TASK_APPROVALS);
   const approvalsByTask = React.useMemo(() => {
-    if (!activeApprovals.length) return NO_TASK_APPROVALS;
+    if (!activeApprovals.length) return taskApprovalsRef.current = NO_TASK_APPROVALS;
     const m: Record<string, ApprovalRequestInfo[]> = {};
     for (const r of activeApprovals) {
       if (!r.callId) continue;
@@ -2123,9 +2204,24 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       if (!parent) continue;
       (m[parent] ??= []).push(r);
     }
+    // The transcript changes on every streamed frame while the mapping rarely does: hand back the same object so memoised messages stay memoised.
+    const previous = taskApprovalsRef.current;
+    if (sameListMap(previous, m)) return previous;
+    taskApprovalsRef.current = m;
     return m;
   }, [activeApprovals, turns]);
   const orphanApprovals = activeApprovals.filter((r) => !r.callId);
+  // Keep each user message and its assistant response in one scroll group.
+  const turnGroups = React.useMemo(() => groupTurns(turns), [turns]);
+  // A long conversation opens with its newest groups mounted; older ones mount as they come near the viewport (see turnWindow.ts).
+  // Always mounted, wherever they are: a group with running work (which covers an open question), with a pending approval, or with the message being edited.
+  const pinCalls = activeApprovals.length ? approvalsByCall : NO_PINS;
+  const pinTasks = activeApprovals.length ? approvalsByTask : NO_PINS;
+  const turnWindow = useTurnWindow(scrollRef, `${activeId ?? ""}|${subBlock ? "sub" : "chat"}`, activeId ?? "", turnGroups.length,
+    (gi) => groupWeight(turnGroups[gi]),
+    (gi) => turnGroups[gi].some(({ turn, index }) => index === editingIndex
+      || ("blocks" in turn && (hasLiveWork(turn.blocks) || (activeApprovals.length > 0 && holdsCall(turn.blocks, pinCalls, pinTasks))))));
+  groupMeasuredRef.current = turnWindow.measured;
   // If the sub-tab's block vanished (new conversation loaded), drop back to parent.
   React.useEffect(() => {
     if (subTab && !subBlock) setSubTab(null);
@@ -2210,6 +2306,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     if (folderSwitching) return; // the composer is locked while the app rebinds to another folder
     setDraft(null);
     draftsRef.current.delete(draftKey);
+    draftSync.cancel(); // sent right here
     post({ type: "updateChatWorkspace", state: { drafts: Object.fromEntries(draftsRef.current) } });
     onSubmit(text, attachments);
   });
@@ -2220,7 +2317,11 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     return () => clearTimeout(timer);
   }, [folderNotice]);
 
-  const moreMenu = (
+  const goalActive = !!activeId && !!goals[activeId] && goals[activeId].status !== "complete";
+  const noOpenTabs = openTabs.length === 0;
+  // Memoised: the desktop title row takes this element as a prop and must not render again on every streamed frame.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers only read what is listed (and stable setters)
+  const moreMenu = React.useMemo(() => (
           <div className="more-menu-wrap" ref={moreRef}>
             <button className={desktopLayout ? "dk-icon-btn" : "hicon"} title="More" aria-label={desktopLayout ? "More" : undefined} onClick={() => setMoreOpen((v) => !v)}>
               <Icon name={desktopLayout ? "chevD" : "more"} size={14} />
@@ -2229,7 +2330,7 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
               <div className="more-menu">
                 <button title="Create an isolated checkout from committed HEAD. Uncommitted changes stay in this checkout." onClick={() => { setMoreOpen(false); post({ type: "createWorktreeConversation" }); }}><Icon name="gitBranch" size={13} /> New worktree chat</button>
                 <button onClick={() => { setMoreOpen(false); setWorkflowDialog("review"); }}><Icon name="code" size={13} /> Review code</button>
-                <button disabled={!!activeId && !!goals[activeId] && goals[activeId].status !== "complete"} onClick={() => { setMoreOpen(false); setWorkflowDialog("goal"); }}><Icon name="list" size={13} /> Start a goal</button>
+                <button disabled={goalActive} onClick={() => { setMoreOpen(false); setWorkflowDialog("goal"); }}><Icon name="list" size={13} /> Start a goal</button>
                 <button disabled={!isRunning || !activeId} onClick={() => { setMoreOpen(false); setWorkflowDialog("steer"); }}><Icon name="edit" size={13} /> Update active task</button>
                 <button disabled={!activeId || isRunning} onClick={() => { setMoreOpen(false); if (activeId) post({ type: "forkConversation", id: activeId }); }}><Icon name="plus" size={13} /> Fork conversation</button>
                 <button disabled={!activeId || isRunning} onClick={() => { setMoreOpen(false); if (activeId) post({ type: "archiveConversation", id: activeId, archived: true }); }}><Icon name="history" size={13} /> Archive conversation</button>
@@ -2248,15 +2349,15 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
                   <Icon name="download" size={13} /> Export Conversation
                 </button>
                 {!desktopLayout && <button
-                  disabled={openTabs.length === 0}
-                  onClick={() => { setMoreOpen(false); draftsRef.current.clear(); post({ type: "updateChatWorkspace", state: { drafts: {} } }); setOpenTabs([]); post({ type: "newConversation" }); }}
+                  disabled={noOpenTabs}
+                  onClick={() => { setMoreOpen(false); draftsRef.current.clear(); draftSync.cancel(); post({ type: "updateChatWorkspace", state: { drafts: {} } }); setOpenTabs([]); post({ type: "newConversation" }); }}
                 >
                   <Icon name="close" size={13} /> Close All Tabs
                 </button>}
               </div>
             )}
           </div>
-  );
+  ), [desktopLayout, moreOpen, activeId, goalActive, isRunning, allowOutputEdits, noOpenTabs]);
   const activeTitle = (activeId && conversations.find((c) => c.id === activeId)?.title) || "New chat";
   // A new Set per render would regroup the whole conversation list on every streamed chunk; key it by content.
   const runningKey = JSON.stringify([...sessionsRef.current.entries()].filter(([, s]) => s.running).map(([id]) => id).sort());
@@ -2310,12 +2411,15 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
   }), [background, liveJobs, activeId, workspaceRoot, desktopWorkspace, activeFolder?.id, activeFolder?.path, isRunning, turns, pendingChanges, active.usedTokens, contextTotal, desktopActions]);
 
   // Active-conversation actions for the desktop application menu and the title "More" menu.
-  const sessionMenu = desktopLayout ? {
+  const activePinned = !!activeId && conversations.some((c) => c.id === activeId && !!c.pinnedAt);
+  // Memoised for the same reason as the More menu: it is a prop of the memoised desktop chrome.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the handlers only read what is listed (and stable setters)
+  const sessionMenu = React.useMemo(() => desktopLayout ? {
     canAct: !!activeId,
     running: isRunning,
-    pinned: !!activeId && conversations.some((c) => c.id === activeId && !!c.pinnedAt),
+    pinned: activePinned,
     onRename: () => setRenameTick((tick) => tick + 1),
-    onPin: () => { if (activeId) post({ type: "pinConversation", id: activeId, pinned: !conversations.some((c) => c.id === activeId && !!c.pinnedAt) }); },
+    onPin: () => { if (activeId) post({ type: "pinConversation", id: activeId, pinned: !activePinned }); },
     onFork: () => { if (activeId) post({ type: "forkConversation", id: activeId }); },
     onArchive: () => { if (activeId) post({ type: "archiveConversation", id: activeId, archived: true }); },
     onDelete: () => { if (activeId) post({ type: "deleteConversation", id: activeId }); },
@@ -2327,7 +2431,26 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
     allowOutputEdits,
     onToggleOutputEdits: () => setOutputEditing(!allowOutputEdits),
     onOpenBrowser: () => post({ type: "openBrowserTab" }),
-  } : undefined;
+  } : undefined, [desktopLayout, activeId, isRunning, activePinned, allowOutputEdits, onNewWorktree]);
+
+  // Handlers of the desktop window frame. Stable, so its memoised parts (sidebar, chrome, title row) stay still while a reply streams.
+  const layoutOnNew = useStableCallback(() => { setSubTab(null); post({ type: "newConversation" }); });
+  const layoutOnSelect = useStableCallback((id: string) => { setSubTab(null); if (id !== activeId) post({ type: "selectConversation", id }); });
+  const layoutOnSearch = useStableCallback(() => setHistoryOpen(true));
+  const layoutOnSettings = useStableCallback(() => post({ type: "openSettings" }));
+  const layoutOnCustomize = useStableCallback(() => post({ type: "openSettings", section: "personas" }));
+  const layoutOnFork = useStableCallback((id: string) => post({ type: "forkConversation", id }));
+  const layoutOnPin = useStableCallback((id: string, pinned: boolean) => post({ type: "pinConversation", id, pinned }));
+  const layoutOnRename = useStableCallback((id: string, title: string) => post({ type: "renameConversation", id, title }));
+  const layoutOnReorderPinned = useStableCallback((ids: string[]) => post({ type: "reorderPinned", ids }));
+  const layoutOnSetGroupOrder = useStableCallback((order: string[]) => post({ type: "setGroupOrder", order }));
+  const layoutOnArchive = useStableCallback((id: string) => post({ type: "archiveConversation", id, archived: true }));
+  const layoutOnDelete = useStableCallback((id: string) => post({ type: "deleteConversation", id }));
+  const layoutOnExport = useStableCallback((id: string, format?: "json" | "markdown") => post({ type: "exportConversation", convId: id, ...(format ? { format } : {}) }));
+  const layoutOnNewInFolder = useStableCallback((folderId: string) => { setSubTab(null); post({ type: "newConversation", folderId }); });
+  const layoutOnFolderAction = useStableCallback((folderId: string, action: "open" | "locate") => post({ type: "folderAction", folderId, action }));
+  const subagentTitle = subBlock ? String(subBlock.input?.description || "Subagent") : undefined;
+  const layoutSubagent = React.useMemo(() => subagentTitle === undefined ? undefined : { title: subagentTitle, onBack: () => setSubTab(null) }, [subagentTitle]);
 
   const chat = (
     <div className={"app" + (uiPrefs.chatTextSize !== "default" ? ` text-${uiPrefs.chatTextSize}` : "") + (desktopLayout ? " dk-chat" : "")} data-switching={folderSwitching || undefined}>
@@ -2497,10 +2620,12 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
             />
           </div>
         ) : (
-          // Keep each user message and its assistant response in one scroll group.
-          groupTurns(turns).map((group, gi, all) => (
+          turnGroups.map((group, gi, all) => !turnWindow.isMounted(gi) ? (
+            // Not mounted yet: the same element at the height it last had (or an estimate), filled in when it comes near the viewport.
+            <div className="chat-turn-group" key={gi} data-group-index={gi} data-unmounted="" style={{ height: turnWindow.heightOf(gi), boxSizing: "border-box" }} />
+          ) : (
             // Pin-to-top space only on the last group when it isn't the first one.
-            <div className="chat-turn-group" key={gi} ref={gi === all.length - 1 && all.length > 1 ? lastGroupRef : undefined}>
+            <div className="chat-turn-group" key={gi} data-group-index={turnWindow.windowed ? gi : undefined} ref={gi === all.length - 1 && all.length > 1 ? lastGroupRef : undefined}>
               {group.map(({ turn, index }) =>
                 turn.role === "user" ? (
                   editingIndex === index ? (
@@ -2721,31 +2846,31 @@ export function App({ desktop }: { desktop?: DesktopAppProps } = {}) {
       folders={folders}
       currentFolderId={currentFolderId}
       folderSwitching={folderSwitching}
-      title={subBlock ? (subBlock.input?.description || "Subagent") : activeTitle}
-      subagent={subBlock ? { title: subBlock.input?.description || "Subagent", onBack: () => setSubTab(null) } : undefined}
+      title={subagentTitle ?? activeTitle}
+      subagent={layoutSubagent}
       titleMenu={moreMenu}
       session={desktopSession}
-      onNew={() => { setSubTab(null); post({ type: "newConversation" }); }}
-      onSelect={(id) => { setSubTab(null); if (id !== activeId) post({ type: "selectConversation", id }); }}
-      onSearch={() => setHistoryOpen(true)}
-      onSettings={() => post({ type: "openSettings" })}
-      onCustomize={() => post({ type: "openSettings", section: "personas" })}
-      onFork={(id) => post({ type: "forkConversation", id })}
-      onPin={(id, pinned) => post({ type: "pinConversation", id, pinned })}
-      onRename={(id, title) => post({ type: "renameConversation", id, title })}
+      onNew={layoutOnNew}
+      onSelect={layoutOnSelect}
+      onSearch={layoutOnSearch}
+      onSettings={layoutOnSettings}
+      onCustomize={layoutOnCustomize}
+      onFork={layoutOnFork}
+      onPin={layoutOnPin}
+      onRename={layoutOnRename}
       renameTick={renameTick}
       groupOrder={groupOrder}
-      onReorderPinned={(ids) => post({ type: "reorderPinned", ids })}
-      onSetGroupOrder={(order) => post({ type: "setGroupOrder", order })}
-      onArchive={(id) => post({ type: "archiveConversation", id, archived: true })}
-      onDelete={(id) => post({ type: "deleteConversation", id })}
-      onExport={(id, format) => post({ type: "exportConversation", convId: id, ...(format ? { format } : {}) })}
+      onReorderPinned={layoutOnReorderPinned}
+      onSetGroupOrder={layoutOnSetGroupOrder}
+      onArchive={layoutOnArchive}
+      onDelete={layoutOnDelete}
+      onExport={layoutOnExport}
       sessionMenu={sessionMenu}
       onChooseFolder={desktop.onChooseFolder}
       onCloseFolder={desktop.onCloseFolder}
       banner={desktop.banner}
-      onNewInFolder={(folderId) => { setSubTab(null); post({ type: "newConversation", folderId }); }}
-      onFolderAction={(folderId, action) => post({ type: "folderAction", folderId, action })}
+      onNewInFolder={layoutOnNewInFolder}
+      onFolderAction={layoutOnFolderAction}
       onNewWorktree={onNewWorktree}
       chat={chat}
     />

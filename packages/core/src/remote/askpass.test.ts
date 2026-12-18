@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AskpassServer, classifyPrompt, isPlainScriptArg } from "./askpass";
+import { AskpassServer, ASKPASS_SWITCH, appLauncherScript, classifyPrompt, defaultLauncherKind, isAskpassPipePath, isAskpassToken, isPlainScriptArg, nativeHelperPath } from "./askpass";
 import { tmpDir } from "./testSupport/helpers";
 
 describe("classifyPrompt", () => {
@@ -47,7 +47,7 @@ let server: AskpassServer | undefined;
 let dir: string | undefined;
 afterEach(async () => { await server?.stop(); if (dir) fs.rmSync(dir, { recursive: true, force: true }); server = undefined; dir = undefined; });
 
-/** How ssh really starts the helper: Windows runs node itself as SSH_ASKPASS (preload via NODE_OPTIONS), elsewhere a sh launcher runs the script. */
+/** How ssh really starts the "node" helper (tests, unpackaged runs): Windows runs node itself as SSH_ASKPASS (preload via NODE_OPTIONS), elsewhere a sh launcher runs the script. */
 function helperArgs(prompt: string): string[] { return process.platform === "win32" ? [prompt] : [path.join(dir!, "askpass.cjs"), prompt]; }
 
 function runHelper(env: Record<string, string>, prompt: string) {
@@ -193,5 +193,108 @@ describe("preloaded helper: a prompt is never run as a script", () => {
 		const prompts = ["\\\\localhost\\share\\x.js", "(user@host) /../../x.js", "Password:"];
 		for (const prompt of prompts) expect({ prompt, ...await run(prompt) }).toEqual({ prompt, status: 0, stdout: "answered\n" });
 		expect(seen).toEqual(prompts);
+	});
+});
+
+describe("launcher kind: the packaged app never borrows its executable as node", () => {
+	it("is \"app\" only in the main process of a packaged Electron app", () => {
+		expect(defaultLauncherKind({ versions: { node: "22" } })).toBe("node"); // plain node (tests)
+		expect(defaultLauncherKind({ versions: { node: "22", electron: "45" }, type: "browser", defaultApp: true })).toBe("node"); // electron . (stock binary)
+		expect(defaultLauncherKind({ versions: { node: "22", electron: "45" }, type: "utility" })).toBe("node"); // VS Code extension host
+		expect(defaultLauncherKind({ versions: { node: "22", electron: "45" } })).toBe("node"); // ELECTRON_RUN_AS_NODE
+		expect(defaultLauncherKind({ versions: { node: "22", electron: "45" }, type: "browser" })).toBe("app");
+		expect(defaultLauncherKind()).toBe("node"); // this test process
+		expect(nativeHelperPath({ resourcesPath: path.join("x", "resources") })).toBe(path.join("x", "resources", "askpass", "oc-askpass.exe"));
+		expect(nativeHelperPath({})).toBeUndefined();
+	});
+
+	it("recognises only the pipe names and tokens this module makes", async () => {
+		dir = tmpDir("oc-ap-");
+		server = new AskpassServer(dir);
+		await server.start();
+		const reg = server.register({ hostId: "h", ask: async () => "x" });
+		expect(isAskpassPipePath(server.pipePath)).toBe(true);
+		expect(isAskpassToken(reg.env.OC_ASKPASS_TOKEN)).toBe(true);
+		expect(isAskpassPipePath("\\\\.\\pipe\\oc-askpass-0123456789ab", "win32")).toBe(true);
+		for (const bad of ["\\\\.\\pipe\\other", "\\\\.\\pipe\\oc-askpass-0123456789ab\\x", "\\\\host\\pipe\\oc-askpass-0123456789ab", "\\\\.\\pipe\\oc-askpass-0123456789AB", "C:\\Users\\x\\file.txt", "\\\\.\\pipe\\oc-askpass-0123456789ab\n", "", undefined, 7])
+			expect(isAskpassPipePath(bad, "win32")).toBe(false);
+		expect(isAskpassPipePath("/tmp/oc-ap-0123456789ab.sock", "linux")).toBe(true);
+		expect(isAskpassPipePath("/var/folders/x y/T/oc-ap-0123456789ab.sock", "darwin")).toBe(true);
+		for (const bad of ["oc-ap-0123456789ab.sock", "/tmp/../etc/oc-ap-0123456789ab.sock", "/tmp/./oc-ap-0123456789ab.sock", "/tmp/oc-ap-0123456789ab.sock/x", "/tmp/other.sock", "/etc/passwd", "/tmp/oc-ap-0123456789ab.sock\n", "\\\\.\\pipe\\oc-askpass-0123456789ab"])
+			expect(isAskpassPipePath(bad, "linux")).toBe(false);
+		for (const bad of ["", "wrong", "0".repeat(35), "0".repeat(37), "G".repeat(36), "0".repeat(36) + "\n", undefined]) expect(isAskpassToken(bad)).toBe(false);
+	});
+
+	it("\"app\" mode sets no node runtime, no preload and no script, on any platform", async () => {
+		dir = tmpDir("oc-ap-");
+		fs.writeFileSync(path.join(dir, "askpass.cjs"), "// left by an earlier version");
+		const exe = path.join(dir, "OpenCursor.exe");
+		const helper = path.join(dir, "res", "askpass", "oc-askpass.exe");
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		try {
+			server = new AskpassServer(dir, exe, "app", helper);
+			await server.start();
+			const reg = server.register({ hostId: "h", ask: async () => "x" });
+			for (const name of ["NODE_OPTIONS", "ELECTRON_RUN_AS_NODE", "OC_NODE", "OC_ASKPASS_PRELOAD"]) expect(reg.env).not.toHaveProperty(name);
+			expect(reg.env).toMatchObject({ SSH_ASKPASS: server.launcher, SSH_ASKPASS_REQUIRE: "force", OC_ASKPASS_PIPE: server.pipePath });
+			expect(isAskpassToken(reg.env.OC_ASKPASS_TOKEN)).toBe(true);
+			expect(fs.existsSync(path.join(dir, "askpass.cjs"))).toBe(false); // the old script is removed, not left to be run by something else
+			if (process.platform === "win32") {
+				// A real program, never the app executable (Electron prints a line break first) and never a .cmd/.bat.
+				expect(server.launcher).toBe(helper);
+				expect(reg.env).not.toHaveProperty("OC_ASKPASS_APP");
+				expect(errors).toHaveBeenCalledTimes(1); // the helper does not exist here: said once, loudly
+				expect(fs.readdirSync(dir).filter(name => /\.(cmd|bat|sh|cjs|js)$/i.test(name))).toEqual([]);
+			} else {
+				expect(server.launcher).toBe(path.join(dir, "askpass.sh"));
+				expect(reg.env.OC_ASKPASS_APP).toBe(exe);
+				expect(fs.readFileSync(server.launcher, "utf8")).toBe(appLauncherScript());
+				expect(fs.statSync(server.launcher).mode & 0o777).toBe(0o700);
+				expect(fs.readFileSync(server.launcher, "utf8")).not.toContain(reg.env.OC_ASKPASS_TOKEN);
+			}
+		} finally { errors.mockRestore(); }
+	});
+});
+
+describe("app-mode sh launcher", () => {
+	const sh = process.platform === "win32" ? ["C:\\Program Files\\Git\\bin\\sh.exe", "C:\\Program Files\\Git\\usr\\bin\\sh.exe"].find(file => fs.existsSync(file)) : "/bin/sh";
+
+	it("is a fixed text: the prompt is assigned to a variable and the app gets only fixed switches", () => {
+		const text = appLauncherScript();
+		expect(text).toBe(`#!/bin/sh\nOC_ASKPASS_PROMPT=$1\nexport OC_ASKPASS_PROMPT\nexec "$OC_ASKPASS_APP" ${ASKPASS_SWITCH} --ozone-platform=headless --disable-gpu\n`);
+		expect(ASKPASS_SWITCH).toBe("--opencursor-askpass");
+		// Nothing in it expands the prompt again: no eval, no backticks, no $(...), no "$@"/$* on the app's command line.
+		expect(text).not.toMatch(/eval|`|\$\(|\$@|\$\*/);
+		expect(text.split("\n").filter(line => line.includes("$1"))).toEqual(["OC_ASKPASS_PROMPT=$1"]);
+	});
+
+	it.skipIf(!sh)("hands a hostile prompt to the app byte for byte, through the environment, and never runs it", () => {
+		dir = tmpDir("oc-ap-");
+		const launcher = path.join(dir, "askpass.sh");
+		fs.writeFileSync(launcher, appLauncherScript(), { mode: 0o700 });
+		const app = path.join(dir, "fake app");
+		const out = path.join(dir, "seen.txt").split("\\").join("/");
+		const marker = path.join(dir, "pwned.txt").split("\\").join("/");
+		// Stands in for the app executable: records what it was given.
+		fs.writeFileSync(app, `#!/bin/sh\nprintf '%s' "$OC_ASKPASS_PROMPT" > "$OC_TEST_OUT"\nfor a in "$@"; do printf '[%s]' "$a" >> "$OC_TEST_OUT.args"; done\nprintf 'answer\\n'\n`, { mode: 0o700 });
+		const prompts = [
+			"bob@h's password: ",
+			`foo" & echo x> "${marker}" & "\nline2 %PATH% | calc ^& $(touch ${marker}) \`touch ${marker}\` ; touch ${marker}`,
+			"--gpu-launcher=/bin/sh -c 'touch " + marker + "'",
+			"--no-sandbox",
+			"-n -e \\x41 * ? [a-z] ~ $HOME ${HOME} $1 \\",
+			"  spaces   kept  ",
+			"(user@host) Passé 😀:\ttab",
+			"",
+		];
+		for (const prompt of prompts) {
+			fs.rmSync(out, { force: true }); fs.rmSync(out + ".args", { force: true });
+			const r = spawnSync(sh!, [launcher.split("\\").join("/"), prompt], { encoding: "utf8", timeout: 20000, env: { ...process.env, OC_ASKPASS_APP: app.split("\\").join("/"), OC_TEST_OUT: out, OC_ASKPASS_PROMPT: "stale", MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" } });
+			expect({ prompt, status: r.status, stdout: r.stdout }).toEqual({ prompt, status: 0, stdout: "answer\n" });
+			expect(fs.readFileSync(out, "utf8")).toBe(prompt);
+			// The app's command line never carries the prompt: Chromium cannot take it for one of its own switches.
+			expect(fs.readFileSync(out + ".args", "utf8")).toBe(`[${ASKPASS_SWITCH}][--ozone-platform=headless][--disable-gpu]`);
+			expect(fs.existsSync(marker)).toBe(false);
+		}
 	});
 });

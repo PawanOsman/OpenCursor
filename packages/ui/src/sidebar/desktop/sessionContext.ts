@@ -24,6 +24,31 @@ export function useDesktopSession(): DesktopSessionData {
 }
 
 /**
+ * The parts of the session that do not change while a reply streams (everything but the transcript and the token
+ * counts). A pane that reads only these does not render again on every streamed frame.
+ */
+export type DesktopSessionSettled = Omit<DesktopSessionData, "turns" | "usedTokens" | "contextTotal">;
+
+/** Provided by <DesktopLayout> next to DesktopSessionContext; null where only the full context is provided (tests, embedders). */
+export const DesktopSessionSettledContext = React.createContext<DesktopSessionSettled | null>(null);
+const NoSession = React.createContext<DesktopSessionData>(undefined as unknown as DesktopSessionData);
+
+/** The same object until one of its fields changes. */
+export function useSettledSession(session: DesktopSessionData): DesktopSessionSettled {
+  const { conversationId, root, running, pendingChanges, background, liveJobs, actions } = session;
+  return React.useMemo(() => ({ conversationId, root, running, pendingChanges, background, liveJobs, actions }),
+    [conversationId, root, running, pendingChanges, background, liveJobs, actions]);
+}
+
+/** For panes that need neither the transcript nor the token counts. Falls back to the full session where no settled one is provided. */
+export function useDesktopSessionSettled(): DesktopSessionSettled {
+  const settled = React.useContext(DesktopSessionSettledContext);
+  // Subscribing to the full context would bring back the per-frame renders, so it is only read when it is the only source.
+  const full = React.useContext(settled ? NoSession : DesktopSessionContext);
+  return settled ?? full;
+}
+
+/**
  * Inserts an @-mention pill (file, folder, link) at the composer caret. The
  * composer listens for the same window message the host sends, so no new
  * channel is involved.

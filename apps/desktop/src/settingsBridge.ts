@@ -41,7 +41,15 @@ export const PROMPT_RESULT = "hostPromptResult";
 
 /**
  * Settings messages a browser signed in remotely may not send: they start or configure programs, change what leaves this PC, or
- * change the way into the data folder. A stolen access token must not become persistent code execution or a lock-out.
+ * change the way into the data folder.
+ *
+ * What this does and does not protect: a signed-in browser is the app. It can run commands on this computer through the agent and
+ * through the terminal panel (desktop:terminal:* is open to it on purpose, see web/auth.ts), for as long as its session lasts, so a
+ * stolen access token already means code execution as this user. This list is not a sandbox around that. It keeps a remote session
+ * from changing the app's own configuration: what is launched or contacted later without anyone signed in (hooks, MCP servers,
+ * plugins, providers and their keys, SSH hosts), what is exposed (remote access itself is refused in remoteAccess.ts and
+ * desktopIpc.ts), and the way into the data folder (a lock-out). It is a list of refused messages, so a new settings message that
+ * belongs here has to be added by hand.
  */
 export const REMOTE_REFUSED_SETTINGS = new Set([
   "saveFeatures", "saveSettings", "saveProviderKey", "providerKeyAction", "saveExternalHook", "deleteExternalHook",

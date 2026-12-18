@@ -32,6 +32,7 @@ export class ArrayJson<T> {
   private text = "[";
   /** Elements serialized by the last call (diagnostics and tests). */
   lastSerialized = 0;
+  constructor(private readonly stringify: (item: T) => string | undefined = (item) => JSON.stringify(item)) {}
   serialize(items: readonly T[]): string {
     let keep = 0;
     const limit = Math.min(items.length, this.refs.length);
@@ -40,7 +41,7 @@ export class ArrayJson<T> {
     let text = keep === 0 ? "[" : this.text.slice(0, this.ends[keep - 1]);
     const ends = this.ends.slice(0, keep);
     for (let i = keep; i < items.length; i++) {
-      text += (i ? "," : "") + (JSON.stringify(items[i]) ?? "null");
+      text += (i ? "," : "") + (this.stringify(items[i]) ?? "null");
       ends.push(text.length);
     }
     this.lastSerialized = items.length - keep;
@@ -51,8 +52,54 @@ export class ArrayJson<T> {
   }
 }
 
+const blockText = new WeakMap<object, string>();
+/** Blocks serialized by turnJson since the last reset (diagnostics and tests). */
+export const turnJsonStats = { blocks: 0 };
+
+/**
+ * JSON text of one turn. A long run is a single assistant turn that holds every tool and subagent block, and each streamed
+ * event replaces one block and with it the turn: the text of every block that did not change is reused, so a save costs
+ * the changed block and not the whole run. Blocks are never edited in place (the reducer replaces them).
+ */
+export function turnJson(turn: Turn): string | undefined {
+  const blocks = (turn as { blocks?: unknown }).blocks;
+  if (turn.role !== "assistant" || !Array.isArray(blocks) || blocks.length < 8) return JSON.stringify(turn);
+  const { blocks: _blocks, ...rest } = turn as Turn & { blocks: unknown[] };
+  let list = "";
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i] as unknown;
+    let text = block && typeof block === "object" ? blockText.get(block) : undefined;
+    if (text === undefined) {
+      text = JSON.stringify(block) ?? "null";
+      turnJsonStats.blocks++;
+      if (block && typeof block === "object") blockText.set(block, text);
+    }
+    list += (i ? "," : "") + text;
+  }
+  const head = JSON.stringify(rest);
+  return head === "{}" ? `{"blocks":[${list}]}` : `${head.slice(0, -1)},"blocks":[${list}]}`;
+}
+
 const TRIMMED_AGENT_OUTPUT = 4_000;
 const compactedAgents = new WeakMap<Collaborator, { updatedAt: number; status: string; length: number; value: Collaborator }>();
+/** The saved form of a step of a finished subagent. Steps are never edited, so a step keeps one saved form: the journal (transcriptFile.ts) tells unchanged entries by identity. */
+const compactedSteps = new WeakMap<Step, Step>();
+function compactStep(step: Step): Step {
+  let saved = compactedSteps.get(step);
+  if (!saved) {
+    saved = step;
+    if (step.kind === "tool-result") {
+      const { image: _image, ...rest } = step;
+      if (step.output.length > TRIMMED_AGENT_OUTPUT || step.image) saved = { ...rest, output: step.output.length > TRIMMED_AGENT_OUTPUT ? `${step.output.slice(0, TRIMMED_AGENT_OUTPUT)}\n… [${step.output.length - TRIMMED_AGENT_OUTPUT} characters of this finished subagent's output are not kept]` : step.output };
+    } else if (step.kind === "assistant" && (step.thinking || step.responsesReasoning || step.chatReasoning)) {
+      const { thinking: _thinking, responsesReasoning: _responses, chatReasoning: _chat, ...rest } = step;
+      saved = rest;
+    }
+    compactedSteps.set(step, saved);
+    compactedSteps.set(saved, saved);
+  }
+  return saved;
+}
 
 /**
  * A finished subagent's history is kept so it can be followed up, but its tool output is the same text the parent transcript
@@ -62,19 +109,7 @@ function compactAgent(agent: Collaborator): Collaborator {
   if (agent.status === "running") return agent;
   const known = compactedAgents.get(agent);
   if (known && known.updatedAt === agent.updatedAt && known.status === agent.status && known.length === agent.history.length) return known.value;
-  const history = agent.history.map((step): Step => {
-    if (step.kind === "tool-result") {
-      const { image: _image, ...rest } = step;
-      return step.output.length > TRIMMED_AGENT_OUTPUT || step.image
-        ? { ...rest, output: step.output.length > TRIMMED_AGENT_OUTPUT ? `${step.output.slice(0, TRIMMED_AGENT_OUTPUT)}\n… [${step.output.length - TRIMMED_AGENT_OUTPUT} characters of this finished subagent's output are not kept]` : step.output }
-        : step;
-    }
-    if (step.kind === "assistant" && (step.thinking || step.responsesReasoning || step.chatReasoning)) {
-      const { thinking: _thinking, responsesReasoning: _responses, chatReasoning: _chat, ...rest } = step;
-      return rest;
-    }
-    return step;
-  });
+  const history = agent.history.map(compactStep);
   const value = { ...agent, history };
   compactedAgents.set(agent, { updatedAt: agent.updatedAt, status: agent.status, length: agent.history.length, value });
   return value;
@@ -112,6 +147,21 @@ export function sameContextState(a: ContextState | undefined, b: ContextState | 
   return ka.length === kb.length && ka.every((key) => JSON.stringify((a as Record<string, unknown>)[key]) === JSON.stringify((b as Record<string, unknown>)[key]));
 }
 
+/**
+ * The context state as it is saved: finished subagents compacted, stale checkpoint images dropped. Entries that did not change
+ * are the same objects on every call.
+ */
+export function storedContextState(state: ContextState | undefined): ContextState | undefined {
+  if (!state || typeof state !== "object") return state;
+  const { checkpoint, agents } = state;
+  const steps = checkpoint && Array.isArray(checkpoint.steps) ? pruneStaleImagesForStorage(checkpoint.steps) : undefined;
+  return {
+    ...state,
+    ...(Array.isArray(agents) ? { agents: agents.map(compactAgent) } : {}),
+    ...(checkpoint && steps && steps !== checkpoint.steps ? { checkpoint: { ...checkpoint, steps } } : {}),
+  };
+}
+
 export interface BodyParts {
   turns: Turn[];
   steps: Step[];
@@ -121,7 +171,7 @@ export interface BodyParts {
 
 /** Incremental writer of one transcript file's text. Keep one per loaded conversation. */
 export class BodyJson {
-  private readonly turns = new ArrayJson<Turn>();
+  private readonly turns = new ArrayJson<Turn>(turnJson);
   private readonly steps = new ArrayJson<Step>();
   private readonly checkpointSteps = new ArrayJson<Step>();
   private readonly runEvents = new ArrayJson<unknown>();

@@ -71,6 +71,14 @@ export function PortablePanel() {
     finally { setBusy(false); }
   };
 
+  // The key of a new folder is recorded a few seconds after the first start: look again until it is, so the form unlocks by itself.
+  const pendingKey = !!status && status.portable && status.supported && !status.locked && status.mode === "none" && !status.bound;
+  React.useEffect(() => {
+    if (!pendingKey) return;
+    const timer = setInterval(() => { portableRpc<PortableKeysStatus>("status").then(setStatus, () => undefined); }, 2000);
+    return () => clearInterval(timer);
+  }, [pendingKey]);
+
   const title = <h1 className="page-title">Portable data</h1>;
   if (!status) return <>{title}{error ? <Notice tone="error">{error}</Notice> : <div className="row-desc">Loading…</div>}</>;
   if (!status.portable) {
@@ -88,6 +96,8 @@ export function PortablePanel() {
   const mismatch = next.length > 0 && confirm.length > 0 && next !== confirm;
   const newOk = next.length >= MIN && next === confirm;
   const protectedMode = status.mode === "passphrase";
+  // A new folder is "bound": reported as mode "none" plus bound. Only a folder whose key is not recorded yet has to wait.
+  const waiting = status.mode === "none" && !status.bound;
 
   return (
     <>
@@ -126,10 +136,10 @@ export function PortablePanel() {
           <Group label="Protection">
             <Row title={protectedMode ? "Passphrase" : "No passphrase"} desc={protectedMode
               ? `The folder's key is sealed with your passphrase. Each new computer asks for it once, then remembers it.${status.computers ? ` Unlocked on ${status.computers} computer${status.computers === 1 ? "" : "s"}.` : ""} A lost drive does not reveal your keys.`
-              : status.mode === "none"
-                ? "The folder's key is recorded a few seconds after the first start. Until then, keys saved on this computer stay here."
-                : status.bound
-                  ? "The folder's key is tied to this Windows user on this computer. Moving the folder to another computer will not unlock it unless you set a passphrase here first."
+              : status.bound
+                ? "The folder's key is tied to this Windows user on this computer. Moving the folder to another computer will not unlock it unless you set a passphrase here first."
+                : status.mode === "none"
+                  ? "The folder's key is recorded a few seconds after the first start. Until then, keys saved on this computer stay here."
                   : "Works on any computer with no prompt. Anyone who gets the folder can read every API key, login and sign-in in it."}>
               <span />
             </Row>
@@ -149,7 +159,7 @@ export function PortablePanel() {
               <Row title="Confirm" desc={mismatch ? "The passphrases do not match." : undefined}>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
                   <Secret label="Confirm new passphrase" value={confirm} onChange={setConfirm} />
-                  <button type="submit" className="btn-primary sm" disabled={busy || !newOk || (protectedMode && !current) || status.mode === "none"}>
+                  <button type="submit" className="btn-primary sm" disabled={busy || !newOk || (protectedMode && !current) || waiting}>
                     {protectedMode ? "Change" : "Set passphrase"}
                   </button>
                 </div>
@@ -161,7 +171,7 @@ export function PortablePanel() {
             <>
               <div className="section-label">Remove passphrase</div>
               <Group label="Remove passphrase">
-                <Row title="Remove passphrase" desc="Stores the key without protection: any computer opens the folder without asking, and so can anyone who gets it. Enter the current passphrase above.">
+                <Row title="Remove passphrase" desc="Ties the folder's key to this Windows user on this computer again. Other computers will no longer be able to use the keys in it. Enter the current passphrase above.">
                   <button type="button" className="btn-ghost sm" disabled={busy || !current} onClick={() => void run("removePassphrase", { current }, "Passphrase removed.")}>Remove</button>
                 </Row>
               </Group>

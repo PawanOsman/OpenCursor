@@ -29,7 +29,11 @@ export interface EngineDeps {
   settings(): { snapshotMaxChars: number; actionTimeoutMs: number };
   /** Resizes/encodes a screenshot for the model. */
   processImage?(png: Buffer, opts: { format: "png" | "jpeg"; quality: number; maxEdge: number }): Promise<{ base64: string; mime: string }>;
-  fileOk?(path: string): string | undefined;
+  /**
+   * Decides whether upload_file may read a path the model gave, and where it really leads. `workspaceRoot` is the folder core stamped on
+   * the call (never the model's). Without this hook nothing can be uploaded.
+   */
+  resolveUpload?(path: string, workspaceRoot: string | undefined): Promise<{ path: string } | { problem: string }>;
   /** Electron has no Page.printToPDF over the debugger: the host prints through webContents instead. */
   printToPdf?(args: Args): Promise<Buffer>;
 }
@@ -685,12 +689,19 @@ export class TabEngine {
   private async upload(args: Args, signal?: AbortSignal): Promise<ActionResult> {
     const paths: string[] = Array.isArray(args.paths) ? args.paths.map(String) : [];
     if (!paths.length) throw new BrowserToolError("upload_file needs paths: [\"/absolute/path/to/file\"]");
-    for (const p of paths) { const problem = this.deps.fileOk?.(p); if (problem) throw new BrowserToolError(problem); }
+    // The real paths the host approved are what the page gets, so a link swapped after the check cannot redirect the upload.
+    const files: string[] = [];
+    const workspaceRoot = typeof args.workspace_root === "string" && args.workspace_root ? args.workspace_root : undefined;
+    for (const p of paths) {
+      const checked = this.deps.resolveUpload ? await this.deps.resolveUpload(p, workspaceRoot) : { problem: "upload_file is not available here" };
+      if ("problem" in checked) throw new BrowserToolError(checked.problem);
+      files.push(checked.path);
+    }
     let l: Located | undefined;
     if (args.ref || args.selector) l = await this.target(args, "upload_file");
     else if (this.pendingChooser?.backendNodeId) l = await this.resolveNode(this.pendingChooser.backendNodeId, "file chooser input");
     if (!l) throw new BrowserToolError("no file input to fill. Pass the ref of an <input type=file> from the snapshot, or click the upload button first so a file chooser opens.");
-    await this.cdp.send("DOM.setFileInputFiles", { files: paths, objectId: l.objectId }, l.sessionId);
+    await this.cdp.send("DOM.setFileInputFiles", { files, objectId: l.objectId }, l.sessionId);
     this.pendingChooser = undefined;
     void signal;
     return { text: `Attached ${paths.length} file(s) to ${await this.describe(l)}.` };

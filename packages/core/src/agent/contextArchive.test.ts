@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ContextArchive } from "./contextArchive";
+import { ContextArchive, HistoryTranscript, archivedTranscript, type ContextReadInput } from "./contextArchive";
 import { stepsTokens } from "./contextEconomy";
 import type { Step } from "./types";
 
@@ -160,5 +160,95 @@ describe("ContextArchive", () => {
     const archive = new ContextArchive();
     const id = archive.store("x".repeat(10000), "\u0000".repeat(1000));
     expect(archive.read({ id }).length).toBeLessThanOrEqual(6000);
+  });
+});
+
+describe("HistoryTranscript", () => {
+  /** What ReadContext {"id":"history"} returned before the transcript was kept between page reads. */
+  const reference = (steps: Step[], input: Omit<ContextReadInput, "id">): string => {
+    const snapshot = new ContextArchive();
+    const id = snapshot.store(archivedTranscript(steps), "Conversation history");
+    return snapshot.read({ ...input, id }).replace(`id: ${id}`, "id: history");
+  };
+  const inputs: Omit<ContextReadInput, "id">[] = [
+    {}, { start_line: 2 }, { start_line: 3, end_line: 9 }, { start_line: 1, start_column: 4 }, { pattern: "final error detail" },
+    { pattern: "no such text anywhere" }, { start_line: 100000 }, { start_line: 0 }, { start_line: 5, end_line: 2 }, { pattern: "" },
+    { start_line: 1, start_column: 5000 }, { pattern: "Tool call: Write" }, { start_line: 15003, pattern: "value" },
+  ];
+  const conversation = (): Step[] => [
+    { kind: "user", text: "", attachments: [{ kind: "text", name: "notes.md", data: "line one\nline two 😀" }, { kind: "image", name: "shot.png", data: "data:image/png;base64,AAAA" }] } as Step,
+    { kind: "user", text: "Loop note", synthetic: true },
+    ...largeSteps(),
+    { kind: "tool-result", name: "Shell", callId: "tail", status: "error", output: "" },
+  ];
+
+  it("returns the same bytes as rendering and hashing the whole transcript for every page", () => {
+    const steps = conversation();
+    const view = new HistoryTranscript();
+    for (const input of inputs) expect(view.read(steps, input)).toBe(reference(steps, input));
+    expect(view.read([], {})).toBe(reference([], {}));
+    expect(view.read(steps, {})).toMatch(/^id: history\nlabel: "Conversation history"\n/);
+  });
+
+  it("stays identical while the transcript grows one page result at a time", () => {
+    const steps: Step[] = [];
+    const view = new HistoryTranscript();
+    for (const step of conversation()) {
+      steps.push(step);
+      for (const input of inputs) expect(view.read(steps, input)).toBe(reference(steps, input));
+    }
+    // Pages through to the end, each page appended to the conversation like a real ReadContext result
+    let line = 1, column = 1;
+    for (let page = 0; page < 400; page++) {
+      const output = view.read(steps, { start_line: line, start_column: column });
+      expect(output).toBe(reference(steps, { start_line: line, start_column: column }));
+      const next = output.match(/^next_line: (\d+); next_column: (\d+)$/m);
+      if (!next || page >= 12) break;
+      line = Number(next[1]); column = Number(next[2]);
+      steps.push({ kind: "assistant", text: "", calls: [{ name: "ReadContext", id: `p${page}`, arguments: JSON.stringify({ id: "history", start_line: line }) }] },
+        { kind: "tool-result", name: "ReadContext", callId: `p${page}`, status: "completed", output });
+    }
+    expect(steps.length).toBeGreaterThan(20);
+  });
+
+  it("renders each step once while the conversation only grows, and again after a step is replaced or removed", () => {
+    let reads = 0;
+    const counted = (text: string): Step => {
+      const step = { kind: "tool-result", name: "Shell", callId: "c", status: "completed" } as Step;
+      Object.defineProperty(step, "output", { enumerable: true, get: () => { reads++; return text; } });
+      return step;
+    };
+    const steps = [counted("a\nb"), counted("c")];
+    const view = new HistoryTranscript();
+    view.read(steps, {});
+    view.read(steps, { start_line: 2 });
+    view.read(steps, { pattern: "c" });
+    expect(reads).toBe(2);
+    steps.push(counted("d"));
+    expect(view.read(steps, {})).toBe(reference(steps, {}));
+    // The reference rendered all three; the view only the new one
+    expect(reads).toBe(2 + 3 + 1);
+    reads = 0;
+    steps[0] = counted("replaced");
+    expect(view.read(steps, {})).toContain("replaced");
+    expect(reads).toBe(3);
+    reads = 0;
+    steps.pop();
+    expect(view.read(steps, {})).not.toContain("\nd");
+    expect(reads).toBe(2);
+    // Another array with the same steps is another transcript
+    reads = 0;
+    view.read([...steps], {});
+    expect(reads).toBe(2);
+  });
+
+  it("lets go of the text on release and renders it again on the next read", () => {
+    const steps = conversation();
+    const view = new HistoryTranscript();
+    const first = view.read(steps, { start_line: 4 });
+    expect(view.retainedCharacters).toBe(archivedTranscript(steps).length);
+    view.release();
+    expect(view.retainedCharacters).toBe(0);
+    expect(view.read(steps, { start_line: 4 })).toBe(first);
   });
 });

@@ -20,6 +20,7 @@ import { clampRect, cleanUserAgent, isAllowedUrl, isForwardedShortcut, parseUser
 import { elementHooks, hooks, type ViewSummary } from "./browser/runtime";
 import { PICKER_SCRIPT, toPayload } from "./browser/picker";
 import { newElementId } from "./browser/elementStore";
+import { nativeDialogAllowed } from "./web/nativeDialogs";
 
 const PARTITION_MEMORY = "opencursor-browser";
 const PARTITION_PERSIST = "persist:opencursor-browser";
@@ -475,6 +476,8 @@ export function registerBrowserApi(host: IpcHost, prompts?: PagePrompts): void {
     if (!image) fail("NOT_FOUND", "There is nothing to capture");
     const title = (v.view.webContents.getTitle() || "screenshot").replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "screenshot";
     const win = host.window();
+    // The Save dialog opens on this computer's screen: while a browser has the app it counts as cancelled, like every other OS dialog.
+    if (!nativeDialogAllowed("Saving a screenshot")) return undefined;
     const chosen = await dialog.showSaveDialog(win, { title: "Save screenshot", defaultPath: path.join(app.getPath("pictures"), `${title}.png`), filters: [{ name: "PNG image", extensions: ["png"] }] });
     if (chosen.canceled || !chosen.filePath) return undefined;
     await fs.writeFile(chosen.filePath, image.toPNG());
@@ -575,6 +578,7 @@ export function registerBrowserApi(host: IpcHost, prompts?: PagePrompts): void {
       await fs.writeFile(target, Buffer.from(m![2], "base64"));
       return target;
     }
+    if (!nativeDialogAllowed("Saving an image")) return undefined;
     const chosen = await dialog.showSaveDialog(host.window(), { title: "Save image", defaultPath: path.join(app.getPath("pictures"), `${base.replace(/\.(png|jpe?g)$/i, "")}.${ext}`), filters: [{ name: "Image", extensions: [ext] }] });
     if (chosen.canceled || !chosen.filePath) return undefined;
     await fs.writeFile(chosen.filePath, Buffer.from(m![2], "base64"));

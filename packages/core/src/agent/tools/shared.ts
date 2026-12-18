@@ -264,7 +264,11 @@ async function locateRg(): Promise<string | null> {
  * host thread for as long as it likes (a regex cannot be aborted), so those are refused.
  */
 export function safeUserRegex(source: string, flags?: string): RegExp {
-  if (source.length > 500 || /(\([^)]*[+*][^)]*\))[+*{]/.test(source)) throw new Error("pattern too complex");
+  // A repeated group is refused when its body can itself repeat or branch: (a+)+, (a|aa)+ and (a?b?)* all backtrack exponentially.
+  if (source.length > 500) throw new Error("pattern too complex");
+  // Group prefixes such as (?: and (?= are not quantifiers.
+  const plain = source.replace(/\(\?(?:[:=!]|<[=!]|<\w+>)/g, "(");
+  if (/\([^)]*[+*|?{][^)]*\)[+*{]/.test(plain) || /\((?:[^()]*\([^()]*\))+[^()]*\)[+*{]/.test(plain)) throw new Error("pattern too complex");
   return new RegExp(source, flags);
 }
 
@@ -455,6 +459,8 @@ export async function registerShellJob(sh: BgShell): Promise<void> {
     throw new Error(`At most ${SHELL_OUTPUT_LIMITS.jobs} active terminal jobs can be retained; wait for an existing job to finish`);
   }
   bgShells.set(sh.id, sh);
+  // Every command passes here before it runs, so a session that could have changed directory always has its owner.
+  if (sh.sessionKey && sh.ownerKey) { const session = shellSessions.get(sh.sessionKey); if (session) session.ownerKey = sh.ownerKey; }
   if (!retentionTimer) {
     retentionTimer = setInterval(() => { void pruneShellJobs().catch(() => {}); }, 60_000);
     retentionTimer.unref?.();
@@ -668,6 +674,8 @@ export interface ShellSession {
   queue: Promise<unknown>;
   /** Commands still running for this run (killed on dispose). */
   running: Set<ChildProcess>;
+  /** Conversation the run belongs to (recorded with its first command): lets the approval policy find the directory. */
+  ownerKey?: string;
 }
 
 const IS_WIN = process.platform === "win32";
@@ -807,6 +815,18 @@ export function applyCwdSideEffect(session: ShellSession, command: string, root 
   // so never carry it beyond the workspace root.
   if (isOutsideWorkspace(next, root)) return;
   session.cwd = next;
+}
+
+/**
+ * The remembered directory of every live shell session of a conversation (its runs and their subagents), without
+ * running anything. The approval policy judges a Shell command against each of them: the approver is told the
+ * conversation, not which of its runs is asking.
+ */
+export function shellSessionCwds(ownerKey: string | null | undefined): string[] {
+  if (!ownerKey) return [];
+  const out: string[] = [];
+  for (const session of shellSessions.values()) if (session.ownerKey === ownerKey && session.cwd && !out.includes(session.cwd)) out.push(session.cwd);
+  return out;
 }
 
 /** Tear down a run's shell state, killing anything still running. */

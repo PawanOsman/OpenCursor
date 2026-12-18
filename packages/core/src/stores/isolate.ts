@@ -24,6 +24,9 @@ export class IsolatedCopies<T extends object> {
     return items.map((item) => {
       let copy = this.copies.get(item);
       if (!copy) { copy = this.clone(item); this.copies.set(item, copy); }
+      // A copy handed back later (the next run starts from the stored transcript) is already private: without this every
+      // new run cloned and serialised the whole conversation again.
+      if (!this.copies.has(copy)) this.copies.set(copy, copy);
       return copy;
     });
   }

@@ -117,3 +117,52 @@ describe("formatElapsed", () => {
     expect(formatElapsed(3_720_000)).toBe("1h 02m");
   });
 });
+
+describe("deriveTasks cache", () => {
+  const turns = (): Turn[] => [assistant(
+    tool({ callId: "s", name: "Shell", input: { command: "sleep 10" }, outcome: { status: "running", processStatus: "running", jobId: "j1" } }),
+    tool({ callId: "t", name: "Task", input: { description: "look" }, status: "running", subStatus: "running" }),
+  )];
+
+  it("scans a transcript once for the same arguments", () => {
+    const list = turns();
+    const live = new Set(["j1"]);
+    const first = deriveTasks(list, true, live);
+    expect(deriveTasks(list, true, live)).toBe(first);
+    // countRunning goes through the same result.
+    expect(countRunning(list, true, live)).toBe(2);
+    expect(deriveTasks(list, true, live)).toBe(first);
+  });
+
+  it("derives again when the run state or the live jobs change", () => {
+    const list = turns();
+    const running = deriveTasks(list, true);
+    const idle = deriveTasks(list, false);
+    expect(idle).not.toBe(running);
+    expect(running.map(i => i.status)).toEqual(["running", "running"]);
+    expect(idle.map(i => i.status)).toEqual(["completed", "running"]);
+    const none = new Set<string>();
+    const exited = deriveTasks(list, true, none);
+    expect(exited.map(i => i.status)).toEqual(["completed", "running"]);
+    expect(deriveTasks(list, true, none)).toBe(exited);
+    // Another set with the same ids is another argument: correct, just not shared.
+    expect(deriveTasks(list, true, new Set<string>())).toEqual(exited);
+  });
+
+  it("derives again for a new transcript array, as the reducer produces on every change", () => {
+    const list = turns();
+    const first = deriveTasks(list, true);
+    const next = [...list, assistant(tool({ callId: "c", name: "RunChecks", input: { command: "tsc" }, status: "running" }))];
+    const second = deriveTasks(next, true);
+    expect(second).not.toBe(first);
+    expect(second.map(i => i.callId)).toEqual(["s", "t", "c"]);
+    expect(deriveTasks(list, true)).toBe(first);
+  });
+
+  it("does not let one caller's grouping disturb another's list", () => {
+    const list = [assistant(tool({ callId: "a", name: "Shell" }), tool({ callId: "b", name: "Shell" }))];
+    const first = deriveTasks(list, false);
+    expect(groupTasks(first, new Set()).finished.map(i => i.callId)).toEqual(["b", "a"]);
+    expect(deriveTasks(list, false).map(i => i.callId)).toEqual(["a", "b"]);
+  });
+});

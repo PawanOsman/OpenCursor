@@ -51,11 +51,36 @@ export function encodeWorkflowSnapshot(snapshot: WorkflowSnapshot): string {
   return WORKFLOW_SNAPSHOT_PREFIX + JSON.stringify(snapshot);
 }
 
-/** The snapshot at the start of a tool card text or result, or undefined when there is none. */
+// Parsed snapshots by the text of their line. A card's result is re-read on every render and on every event of the
+// workflow's agents, mostly with the same line: the same text yields the same object, so memoised readers stay memoised.
+// Small and bounded (least recently used first out); a snapshot line that is too long to be worth keeping is not cached.
+const PARSE_CACHE_LIMIT = 64;
+const PARSE_CACHE_MAX_CHARS = 200_000;
+const parseCache = new Map<string, WorkflowSnapshot | undefined>();
+
+/**
+ * The snapshot at the start of a tool card text or result, or undefined when there is none.
+ * The returned object is shared between callers that pass the same snapshot line: treat it as read-only.
+ */
 export function parseWorkflowSnapshot(text: string | undefined): WorkflowSnapshot | undefined {
   if (!text || !text.startsWith(WORKFLOW_SNAPSHOT_PREFIX)) return undefined;
   const end = text.indexOf("\n");
   const json = text.slice(WORKFLOW_SNAPSHOT_PREFIX.length, end < 0 ? undefined : end);
+  if (parseCache.has(json)) {
+    const hit = parseCache.get(json);
+    parseCache.delete(json);
+    parseCache.set(json, hit);
+    return hit;
+  }
+  const parsed = parseSnapshotJson(json);
+  if (json.length <= PARSE_CACHE_MAX_CHARS) {
+    parseCache.set(json, parsed);
+    if (parseCache.size > PARSE_CACHE_LIMIT) parseCache.delete(parseCache.keys().next().value as string);
+  }
+  return parsed;
+}
+
+function parseSnapshotJson(json: string): WorkflowSnapshot | undefined {
   try {
     const value = JSON.parse(json) as Partial<WorkflowSnapshot> | null;
     if (!value || value.v !== 1 || typeof value.name !== "string" || !Array.isArray(value.phases) || !Array.isArray(value.agents)) return undefined;

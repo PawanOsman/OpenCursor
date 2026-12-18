@@ -30,13 +30,13 @@ beforeAll(async () => {
 afterAll(async () => { await fs.rm(dist, { recursive: true, force: true }); });
 afterEach(async () => { await server?.close(); server = undefined; });
 
-async function start() {
+async function start(extra: { trustedProxy?: boolean } = {}) {
   const router = new ViewRouter({ remoteEvent: () => ({}) });
   const ipc: IpcMainLike = { handle: () => undefined, on: () => undefined };
   router.install(ipc);
   ipc.handle("desktop:state", () => ({ workspace: "C:\\work" }));
   const sessions = new SessionStore();
-  server = await startWebServer({ distDir: dist, port: 0, token: () => TOKEN, sessions, router, throttle: new LoginThrottle(3, 15 * 60_000, undefined, 0) });
+  server = await startWebServer({ distDir: dist, port: 0, token: () => TOKEN, sessions, router, throttle: new LoginThrottle(3, 15 * 60_000, undefined, 0), ...extra });
   return { router, sessions, base: server.url };
 }
 
@@ -69,6 +69,21 @@ describe("web server", () => {
     for (let i = 0; i < 3; i++) await login(base, "wrong");
     const blocked = await login(base, TOKEN);
     expect(blocked.status).toBe(429);
+  });
+
+  it("locks out one visitor behind a trusted proxy, not all of them", async () => {
+    const from = (base: string, address: string, token: string) => fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json", origin: base, "x-forwarded-for": address }, body: JSON.stringify({ token }) });
+    const trusted = await start({ trustedProxy: true });
+    for (let i = 0; i < 3; i++) await from(trusted.base, "198.51.100.7", "wrong");
+    expect((await from(trusted.base, "198.51.100.7", TOKEN)).status).toBe(429);
+    expect((await from(trusted.base, "198.51.100.8", TOKEN)).status).toBe(204);
+    // A visitor cannot dodge the count by sending an entry of their own in front of the proxy's.
+    expect((await from(trusted.base, "203.0.113.99, 198.51.100.7", TOKEN)).status).toBe(429);
+    await server?.close(); server = undefined;
+    // Without the setting the header is ignored: everyone shares the proxy's address (the old behaviour).
+    const plain = await start();
+    for (let i = 0; i < 3; i++) await from(plain.base, "198.51.100.7", "wrong");
+    expect((await from(plain.base, "198.51.100.8", TOKEN)).status).toBe(429);
   });
 
   it("serves built assets but never the app page by name or the main process bundle", async () => {
@@ -126,6 +141,26 @@ describe("request helpers", () => {
     expect(clientAddress(via("::ffff:127.0.0.1", { "x-forwarded-for": "8.8.8.8, 1.1.1.1" }), true)).toBe("8.8.8.8");
     expect(clientAddress(via("127.0.0.1", { "cf-connecting-ip": "9.9.9.9" }), false)).toBe("127.0.0.1");
     expect(clientAddress(via("203.0.113.5", { "cf-connecting-ip": "9.9.9.9" }), true)).toBe("203.0.113.5");
+  });
+  it("believes the address a trusted local proxy added, and nothing the visitor sent", () => {
+    const via = (peer: string, headers: Record<string, string>) => ({ headers, socket: { remoteAddress: peer } }) as unknown as http.IncomingMessage;
+    // Off by default: everything behind the proxy is the proxy.
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "8.8.8.8" }))).toBe("127.0.0.1");
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "8.8.8.8" }), false, true)).toBe("8.8.8.8");
+    // The proxy appends the real peer: an entry the visitor sent first does not pick the address.
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "1.2.3.4, 8.8.8.8" }), false, true)).toBe("8.8.8.8");
+    expect(clientAddress(via("::1", { "x-forwarded-for": "2001:db8::7" }), false, true)).toBe("2001:db8::7");
+    // cf-connecting-ip belongs to the tunnel; without the tunnel it is a header anyone can send.
+    expect(clientAddress(via("127.0.0.1", { "cf-connecting-ip": "9.9.9.9", "x-forwarded-for": "8.8.8.8" }), false, true)).toBe("8.8.8.8");
+    expect(clientAddress(via("127.0.0.1", { "cf-connecting-ip": "9.9.9.9" }), false, true)).toBe("127.0.0.1");
+    // Only a loopback peer is the proxy.
+    expect(clientAddress(via("203.0.113.5", { "x-forwarded-for": "8.8.8.8" }), false, true)).toBe("203.0.113.5");
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "not an address" }), false, true)).toBe("127.0.0.1");
+    expect(clientAddress(via("127.0.0.1", {}), false, true)).toBe("127.0.0.1");
+    // The tunnel keeps its behaviour, with or without the setting.
+    expect(clientAddress(via("127.0.0.1", { "cf-connecting-ip": "9.9.9.9", "x-forwarded-for": "8.8.8.8" }), true, true)).toBe("9.9.9.9");
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "1.2.3.4, 8.8.8.8" }), true, true)).toBe("8.8.8.8");
+    expect(clientAddress(via("127.0.0.1", { "x-forwarded-for": "8.8.8.8, 1.1.1.1" }), true, false)).toBe("8.8.8.8");
   });
   it("adapts the chat page", () => {
     expect(webAppHtml('<html lang="en" data-host="desktop"><script src="renderer.js"></script>')).toContain("web-bridge.js");

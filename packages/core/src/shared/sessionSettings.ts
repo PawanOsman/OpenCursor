@@ -25,10 +25,15 @@ export const COMPUTER_APPROVAL_MODES: readonly ComputerApprovalMode[] = ["ask", 
 export type SessionComputerApproval = ComputerApprovalMode | "custom";
 export const SESSION_COMPUTER_APPROVALS: readonly SessionComputerApproval[] = [...COMPUTER_APPROVAL_MODES, "custom"];
 
-/** Agent action types a per-session Custom rule set covers (the computer rule follows the Computer use approval only). */
+/**
+ * Agent action types a per-session Custom rule set (and the composer presets) covers. Two rules of the policy stay out of
+ * it: "computer" follows the Computer use approval only, and "conversation" (messaging another conversation) is a global
+ * rule of Settings > Behavior that asks unless the session is on Full access. The rules editor shows a card only for the
+ * types of the rule set it is given, so the session dialog lists exactly these.
+ */
 export const AGENT_RULE_TYPES = ["shell", "edits", "delete", "mcp", "web", "outside"] as const;
 export type AgentRuleType = typeof AGENT_RULE_TYPES[number];
-/** Per-session agent approval rules: a mode plus allow/deny pattern lists for every non-computer action type. Always complete. */
+/** Per-session agent approval rules: a mode plus allow/deny pattern lists for each of AGENT_RULE_TYPES. Always complete. */
 export type AgentRules = Record<AgentRuleType, ApprovalRule>;
 
 /** Computer-use part of a session. Every field optional: absent = "follow the global setting" (legacy sessions). */
@@ -194,7 +199,7 @@ export function normalizeAgentRules(raw: unknown, fallback?: Partial<Record<stri
   return any ? out : undefined;
 }
 
-/** The six non-computer rules of a policy as a standalone rule set (a deep copy). */
+/** The six AGENT_RULE_TYPES rules of a policy as a standalone rule set (a deep copy). */
 export function agentRulesOf(policy: Partial<Record<string, ApprovalRule>>): AgentRules {
   const out = {} as AgentRules;
   for (const type of AGENT_RULE_TYPES) {

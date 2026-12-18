@@ -31,9 +31,18 @@ function candidates(name: string, override?: string): { file: string; override: 
 /** Find an executable: explicit override > System32\OpenSSH (Windows) > PATH. Never throws. */
 export function locateBinary(name: "ssh" | "ssh-keygen" | "ssh-keyscan" | "scp" | "sftp", override?: string): { file: string; override: boolean } | undefined {
 	for (const c of candidates(name, name === "ssh" ? override : undefined)) {
+		// A script override needs the app's executable to act as Node, which the packaged app no longer does (its Electron
+		// fuses are off): there it is skipped, not started as a second copy of the app.
+		if (c.override && isScript(c.file) && packagedApp()) continue;
 		try { if (fs.statSync(c.file).isFile()) return c; } catch { /* next */ }
 	}
 	return undefined;
+}
+
+const isScript = (file: string): boolean => /\.(c|m)?js$/i.test(file);
+/** The main process of a packaged Electron app (not `electron .`, not the VS Code extension host, not a test). */
+export function packagedApp(proc: { versions: Record<string, string | undefined>; type?: string; defaultApp?: boolean } = process as never): boolean {
+	return !!proc.versions.electron && proc.type === "browser" && !proc.defaultApp;
 }
 
 /** The node override is for the smoke test and unit tests only; a normal app run ignores the variable. */

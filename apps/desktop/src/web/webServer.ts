@@ -8,7 +8,7 @@
  */
 
 // HTTP + WebSocket server for the web view. In the desktop app it listens on 127.0.0.1 only: remote access goes through a tunnel
-// (cloudflared) that connects to it locally. Server mode (see serverConfig.ts) may listen on every interface instead. The built renderer is served as is, with a bridge script in place of the Electron preload;
+// (cloudflared) that connects to it locally. Server mode (see serverConfig.ts) does the same unless the operator names another address. The built renderer is served as is, with a bridge script in place of the Electron preload;
 // the bridge talks to the main process over one WebSocket per tab, signed in with the session cookie.
 import * as http from "node:http";
 import * as fs from "node:fs/promises";
@@ -22,7 +22,7 @@ import type { ViewId, ViewRouter } from "./viewRouter";
 export interface WebServerOptions {
   distDir: string;
   port: number;
-  /** Address to listen on. Default 127.0.0.1 (this computer only); server mode passes 0.0.0.0. */
+  /** Address to listen on. Default 127.0.0.1 (this computer only); server mode passes the configured one. */
   host?: string;
   token(): string;
   sessions: SessionStore;
@@ -30,6 +30,8 @@ export interface WebServerOptions {
   throttle?: LoginThrottle;
   /** True while the tunnel is up: only then may cf-connecting-ip / x-forwarded-for be believed (and only from a loopback peer). */
   trustProxy?(): boolean;
+  /** Server mode's "trustProxy" setting: a reverse proxy on this machine is in front, so the address it adds to x-forwarded-for is believed (from a loopback peer only). */
+  trustedProxy?: boolean;
   log?(message: string): void;
 }
 
@@ -43,8 +45,8 @@ export interface RunningWebServer {
 }
 
 /** Files of the built app a browser may load. The chat page itself is served at "/" (adapted), never by name. */
-const ASSET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(js|css|png|svg|html)$/;
-const MIME: Record<string, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png", svg: "image/svg+xml", html: "text/html; charset=utf-8" };
+const ASSET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(js|css|png|svg|html|woff2)$/;
+const MIME: Record<string, string> = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png", svg: "image/svg+xml", html: "text/html; charset=utf-8", woff2: "font/woff2" };
 const NOT_SERVED = new Set(["index.html", "login.html"]);
 const MAX_BODY = 4096;
 const MAX_CONNECTIONS = 16;
@@ -56,7 +58,7 @@ const BASE_HEADERS = {
   "cross-origin-opener-policy": "same-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
-const APP_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const APP_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const SETTINGS_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const LOGIN_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
@@ -69,16 +71,25 @@ export function requestIsHttps(req: http.IncomingMessage): boolean {
 const isLoopback = (address: string | undefined) => !!address && (address === "::1" || address === "127.0.0.1" || address.startsWith("::ffff:127.") || address.startsWith("127."));
 
 /**
- * The browser's address. The forwarding headers are believed only when `trustProxy` (the tunnel is running) and the socket peer is
- * loopback (the tunnel's own connection); otherwise anyone could pick the address they are counted under.
+ * The browser's address. The forwarding headers are believed only when the socket peer is loopback (the tunnel's or the local proxy's own
+ * connection) and one of the two was switched on; otherwise anyone could pick the address they are counted under.
+ * - `trustProxy` (the Cloudflare tunnel is running): cf-connecting-ip, then the first x-forwarded-for entry.
+ * - `trustedProxy` (server mode's setting for a reverse proxy on this machine): the LAST x-forwarded-for entry, which is the one that proxy
+ *   added itself. Earlier entries arrive from the visitor and are not believed. Without it every visitor behind the proxy would count
+ *   as 127.0.0.1, and ten wrong tokens from one of them would lock all of them out.
  */
-export function clientAddress(req: http.IncomingMessage, trustProxy = false): string {
+export function clientAddress(req: http.IncomingMessage, trustProxy = false, trustedProxy = false): string {
   const peer = req.socket.remoteAddress;
-  if (trustProxy && isLoopback(peer)) {
+  if (!isLoopback(peer)) return peer ?? "unknown";
+  const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").map(item => item.trim()).filter(Boolean);
+  if (trustProxy) {
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && cf.length < 64) return cf;
-    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
-    if (forwarded && forwarded.length < 64) return forwarded;
+    if (!trustedProxy && forwarded.length && forwarded[0].length < 64) return forwarded[0];
+  }
+  if (trustedProxy) {
+    const last = forwarded[forwarded.length - 1];
+    if (last && last.length < 64 && /^[0-9A-Fa-f:.]+$/.test(last)) return last;
   }
   return peer ?? "unknown";
 }
@@ -94,11 +105,11 @@ export function sameOrigin(req: http.IncomingMessage): boolean {
 }
 
 /** A short, harmless description of the browser for "in use in ..." notices. */
-export function describeClient(req: http.IncomingMessage, trustProxy = false): string {
+export function describeClient(req: http.IncomingMessage, trustProxy = false, trustedProxy = false): string {
   const agent = String(req.headers["user-agent"] ?? "");
   const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox" : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "A browser";
   const os = /Windows/.test(agent) ? "Windows" : /iPhone|iPad/.test(agent) ? "iOS" : /Android/.test(agent) ? "Android" : /Mac OS X/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
-  return `${browser}${os ? ` on ${os}` : ""} (${clientAddress(req, trustProxy)})`;
+  return `${browser}${os ? ` on ${os}` : ""} (${clientAddress(req, trustProxy, trustedProxy)})`;
 }
 
 /** The desktop chat page, adapted for the browser: the bridge script stands in for the Electron preload. */
@@ -157,6 +168,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 export async function startWebServer(options: WebServerOptions): Promise<RunningWebServer> {
   const throttle = options.throttle ?? new LoginThrottle();
   const log = options.log ?? (() => undefined);
+  const trustedProxy = options.trustedProxy === true;
   const sockets = new Map<WebSocket, { viewId: ViewId; session: string }>();
   const sessionOf = (req: http.IncomingMessage) => {
     const id = readCookie(req.headers.cookie, SESSION_COOKIE);
@@ -170,7 +182,7 @@ export async function startWebServer(options: WebServerOptions): Promise<Running
       if (url.pathname === "/api/login") {
         if (req.method !== "POST") return send(res, 405, "");
         if (!sameOrigin(req)) return send(res, 403, "Cross-site sign-in refused.");
-        const address = clientAddress(req, options.trustProxy?.() ?? false);
+        const address = clientAddress(req, options.trustProxy?.() ?? false, trustedProxy);
         const wait = throttle.retryAfter(address);
         if (wait > 0) return send(res, 429, "Too many attempts. Try again later.", { "retry-after": String(Math.ceil(wait / 1000)) });
         let token: unknown;
@@ -181,8 +193,8 @@ export async function startWebServer(options: WebServerOptions): Promise<Running
           return send(res, 401, "That access token is not right. Copy it again from Settings › Remote access in OpenCursor Desktop (Show, then copy).");
         }
         throttle.succeed(address);
-        const id = options.sessions.create(describeClient(req, options.trustProxy?.() ?? false));
-        log(`OpenCursor web: signed in ${describeClient(req, options.trustProxy?.() ?? false)}`);
+        const id = options.sessions.create(describeClient(req, options.trustProxy?.() ?? false, trustedProxy));
+        log(`OpenCursor web: signed in ${describeClient(req, options.trustProxy?.() ?? false, trustedProxy)}`);
         return send(res, 204, "", { "set-cookie": sessionCookie(id, secure) });
       }
       if (url.pathname === "/api/logout") {
@@ -226,7 +238,7 @@ export async function startWebServer(options: WebServerOptions): Promise<Running
   let nextId = 0;
   function attach(ws: WebSocket, req: http.IncomingMessage, session: string): void {
     const push = (frame: ServerFrame) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(frame)); };
-    const label = describeClient(req, options.trustProxy?.() ?? false);
+    const label = describeClient(req, options.trustProxy?.() ?? false, trustedProxy);
     const viewId = options.router.addRemote({ id: `${++nextId}`, label, push: (channel, args) => push({ t: "event", ch: channel, args }) });
     sockets.set(ws, { viewId, session });
     let alive = true;

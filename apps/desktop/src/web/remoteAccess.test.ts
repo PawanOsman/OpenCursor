@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { checkCloudflaredPath, DEFAULT_PORT, DESKTOP_ONLY_OPS, normalizeConfig, RemoteAccess, validPort } from "./remoteAccess";
+import { checkCloudflaredPath, DEFAULT_PORT, DESKTOP_ONLY_OPS, normalizeConfig, RemoteAccess, SIGN_IN_FILE, validPort } from "./remoteAccess";
 
 describe("remote access settings", () => {
   it("start off, on the default port, without a tunnel", () => {
@@ -44,6 +44,24 @@ describe("remote access from a browser", () => {
 
   it("lets the desktop window through", async () => {
     await expect(make(false).rpc("setPort", { port: 80 })).rejects.toThrow(/1024/);
+  });
+});
+
+describe("server mode sign-in links", () => {
+  it("are written to a private file in the data folder, replaced on the next write and removed when there are none", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "oc-signin-"));
+    const access = new RemoteAccess({ storageDir: dir, distDir: "", secrets: { get: async () => undefined, store: async () => undefined }, router: {} as never, log: () => undefined });
+    const file = await access.writeSignInLinks(["http://127.0.0.1:4317/#token=abc"]);
+    expect(file).toBe(path.join(dir, SIGN_IN_FILE));
+    expect(await fs.readFile(file!, "utf8")).toBe("http://127.0.0.1:4317/#token=abc\n");
+    if (process.platform !== "win32") expect((await fs.stat(file!)).mode & 0o777).toBe(0o600);
+    await access.writeSignInLinks(["http://127.0.0.1:4317/#token=abc", "https://calm.trycloudflare.com/#token=abc"]);
+    expect((await fs.readFile(file!, "utf8")).trim().split("\n")).toHaveLength(2);
+    if (process.platform !== "win32") expect((await fs.stat(file!)).mode & 0o777).toBe(0o600);
+    expect(await fs.readdir(dir)).toEqual([SIGN_IN_FILE]);
+    expect(await access.writeSignInLinks([])).toBeUndefined();
+    expect(await fs.readdir(dir)).toEqual([]);
+    await fs.rm(dir, { recursive: true, force: true });
   });
 });
 

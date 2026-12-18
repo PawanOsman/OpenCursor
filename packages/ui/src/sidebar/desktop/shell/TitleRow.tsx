@@ -46,7 +46,7 @@ function recentFolderItems(items: DkMenuItem[]): DkMenuItem[] {
     : [{ kind: "label", text: "Recent" }, ...items, { kind: "separator" }];
 }
 
-export function TitleRow({ title: shownTitle, sessionId, onRename, renameTick, subagent, titleMenu, sessionMenu, environment, onChooseFolder, onCloseFolder, root, viewedFolder, controller, usedTokens, contextTotal, changeCount, runningCount, detailsOpen, onToggleDetails }: TitleRowProps) {
+function TitleRowView({ title: shownTitle, sessionId, onRename, renameTick, subagent, titleMenu, sessionMenu, environment, onChooseFolder, onCloseFolder, root, viewedFolder, controller, usedTokens, contextTotal, changeCount, runningCount, detailsOpen, onToggleDetails }: TitleRowProps) {
   const [folderMenu, setFolderMenu] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   // The typed title shows at once; the host's list replaces it a moment later.
@@ -133,3 +133,6 @@ View only: this session's folder is not open` : path ?? (hostHomeId ? `No folder
     </>
   );
 }
+
+// Memoised: the window frame renders on every streamed frame of the chat, and this part does not depend on the transcript.
+export const TitleRow = React.memo(TitleRowView);

@@ -18,7 +18,7 @@ const READ_LINES = 120;
 /** Content id (before collision suffixes) per step or call that was archived. */
 const archiveIds = new WeakMap<object, string>();
 
-interface ArchiveEntry {
+export interface ArchiveEntry {
   text: string;
   label: string;
   lineOffsets?: number[];
@@ -80,6 +80,11 @@ export class ContextArchive {
     }
     const entry = this.entries.get(input.id);
     if (!entry) return `Error: archived context ${input.id} is unavailable in this conversation.`;
+    return this.readEntry(input, entry);
+  }
+
+  /** The page of `entry` that `input` asks for; `input.id` is only printed. */
+  readEntry(input: ContextReadInput, entry: ArchiveEntry): string {
     for (const key of ["start_line", "end_line", "start_column"] as const) {
       const value = input[key];
       if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
@@ -221,4 +226,66 @@ export class ContextArchive {
     }
     return { line: low + 1, column: offset - offsets[low] + 1 };
   }
+}
+
+/** One step of the searchable text view of the lossless conversation; binary images stay in chat. */
+export function transcriptStepText(s: Step): string {
+  if (s.kind === "user") {
+    const files = (s.attachments ?? []).filter((a) => a.kind === "text")
+      .map((a) => `\nAttached file: ${a.name}\n${a.data}`).join("\n");
+    return `## ${s.synthetic ? "System note" : "User"}\n${s.text}${files}`;
+  }
+  if (s.kind === "assistant") {
+    return `## Assistant\n${s.text}\n${s.calls.map((c) => `Tool call: ${c.name} (${c.id})\n${c.arguments}`).join("\n")}`;
+  }
+  return `## Tool result: ${s.name} (${s.callId}, ${s.status})\n${s.output}`;
+}
+
+/** The whole transcript text: what ReadContext {"id":"history"} pages through. */
+export function archivedTranscript(steps: readonly Step[]): string {
+  return steps.map(transcriptStepText).join("\n\n");
+}
+
+/**
+ * ReadContext {"id":"history"} without rendering, hashing and line-indexing the whole conversation for every page. The text and
+ * its line index are kept between reads and only extended by the steps added since: a transcript only grows, and steps are
+ * replaced, never edited, so comparing the step objects (a pointer walk) tells whether the kept text is still a prefix of the
+ * current one. Any replaced, inserted or removed step rebuilds it. No content hash is needed: the id is always shown as "history".
+ * Pages are byte-identical to storing archivedTranscript(steps) in a fresh archive. Call release() once paging is over, so
+ * a second copy of the conversation text does not stay in memory.
+ */
+export class HistoryTranscript {
+  private readonly reader = new ContextArchive();
+  private source?: readonly Step[];
+  private rendered: Step[] = [];
+  private entry: ArchiveEntry = { text: "", label: "Conversation history", lineOffsets: [0] };
+
+  read(steps: readonly Step[], input: Omit<ContextReadInput, "id"> & { id?: string }): string {
+    let reuse = this.source === steps && this.rendered.length <= steps.length;
+    for (let i = 0; reuse && i < this.rendered.length; i++) reuse = this.rendered[i] === steps[i];
+    if (!reuse) this.release();
+    this.source = steps;
+    if (this.rendered.length < steps.length) {
+      const offsets = this.entry.lineOffsets!;
+      const base = this.entry.text.length;
+      let added = "";
+      for (let i = this.rendered.length; i < steps.length; i++) {
+        added += (i > 0 ? "\n\n" : "") + transcriptStepText(steps[i]);
+        this.rendered.push(steps[i]);
+      }
+      for (let at = added.indexOf("\n"); at >= 0; at = added.indexOf("\n", at + 1)) offsets.push(base + at + 1);
+      this.entry.text += added;
+    }
+    return this.reader.readEntry({ ...input, id: "history" }, this.entry);
+  }
+
+  /** Forget the kept text; the next read renders it again. */
+  release(): void {
+    this.source = undefined;
+    this.rendered = [];
+    this.entry = { text: "", label: "Conversation history", lineOffsets: [0] };
+  }
+
+  /** Characters of transcript text currently kept (diagnostics and tests). */
+  get retainedCharacters(): number { return this.entry.text.length; }
 }

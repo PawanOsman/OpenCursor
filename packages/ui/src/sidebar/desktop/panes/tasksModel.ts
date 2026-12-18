@@ -79,7 +79,21 @@ function describe(block: ToolBlock, kind: TaskKind): { title: string; detail?: s
   return { title, detail: raw ? raw.slice(0, DETAIL_LIMIT) : undefined };
 }
 
+// The shell asks for the tasks of the same transcript several times per streamed frame (the running strip, the
+// toggle badge, the details rail, the Tasks pane). The turns array is replaced, never mutated, when the
+// transcript changes, so one result per array identity (and per `live` / `liveJobs`) serves all of them.
+// Callers must treat the returned array and its items as read-only.
+const derivedCache = new WeakMap<readonly Turn[], { live: boolean; liveJobs: LiveJobs; items: TaskItem[] }>();
+
 export function deriveTasks(turns: readonly Turn[], live: boolean, liveJobs?: LiveJobs): TaskItem[] {
+  const hit = derivedCache.get(turns);
+  if (hit && hit.live === live && hit.liveJobs === liveJobs) return hit.items;
+  const items = scanTasks(turns, live, liveJobs);
+  derivedCache.set(turns, { live, liveJobs, items });
+  return items;
+}
+
+function scanTasks(turns: readonly Turn[], live: boolean, liveJobs: LiveJobs): TaskItem[] {
   const items: TaskItem[] = [];
   const visit = (blocks: readonly AssistantBlock[], depth: number, parentTitle?: string) => {
     for (const block of blocks) {

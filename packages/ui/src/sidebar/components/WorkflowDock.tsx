@@ -28,9 +28,17 @@ function StateIcon({ state }: { state: ReturnType<typeof workflowState> }) {
   return <Icon name="stop" size={11} className="wf-wait" />;
 }
 
-function WorkflowRow({ view, now, open, onToggle, onStop, actions }: {
-  view: WorkflowView; now: number; open: boolean; onToggle(): void; onStop?(callId: string): void; actions: WorkflowAgentActions;
-}) {
+interface WorkflowRowProps {
+  view: WorkflowView; now: number; open: boolean; onToggle(callId: string, open: boolean): void; onStop?(callId: string): void; actions: WorkflowAgentActions;
+}
+
+// A row shows the snapshot, the running flag and the call's id and status, nothing else of the block. The block object is
+// replaced on every event of the workflow's agents while its snapshot (cached by text) stays the same object.
+const sameRow = (a: WorkflowRowProps, b: WorkflowRowProps) =>
+  a.view.snapshot === b.view.snapshot && a.view.running === b.view.running && a.view.block.callId === b.view.block.callId && a.view.block.status === b.view.block.status
+  && a.now === b.now && a.open === b.open && a.onToggle === b.onToggle && a.onStop === b.onStop && a.actions === b.actions;
+
+const WorkflowRow = React.memo(function WorkflowRow({ view, now, open, onToggle, onStop, actions }: WorkflowRowProps) {
   const { snapshot, block } = view;
   const state = workflowState(view);
   const stages = React.useMemo(() => snapshot ? workflowStages(snapshot) : [], [snapshot]);
@@ -42,7 +50,7 @@ function WorkflowRow({ view, now, open, onToggle, onStop, actions }: {
   return (
     <li className={`wfd-item is-${state}`}>
       <div className="wfd-head">
-        <button type="button" className="wfd-toggle" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${name}`} onClick={onToggle}>
+        <button type="button" className="wfd-toggle" aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${name}`} onClick={() => onToggle(block.callId, open)}>
           <Icon name={open ? "chevD" : "chevR"} size={10} />
           <StateIcon state={state} />
           <span className="wfd-name dk-ellipsis" title={snapshot?.description ?? name}>{name}</span>
@@ -63,7 +71,7 @@ function WorkflowRow({ view, now, open, onToggle, onStop, actions }: {
       {!snapshot && <div className="wfd-sub">{view.running ? "Starting…" : "No progress recorded."}</div>}
     </li>
   );
-}
+}, sameRow);
 
 /** All workflows of the conversation, running ones first; finished ones collapse to the latest few. */
 export function WorkflowDock({ views, onStop, actions }: { views: readonly WorkflowView[]; onStop?(callId: string): void; actions: WorkflowAgentActions }) {
@@ -83,12 +91,11 @@ export function WorkflowDock({ views, onStop, actions }: { views: readonly Workf
   const single = visible.length === 1;
   // A lone workflow shows its stages open; with several, rows stay compact until expanded.
   const isOpen = (view: WorkflowView) => opened.has(view.block.callId) || single && !closed.has(view.block.callId);
-  const toggle = (view: WorkflowView) => {
-    const id = view.block.callId;
-    const next = !isOpen(view);
+  const toggle = React.useCallback((id: string, wasOpen: boolean) => {
+    const next = !wasOpen;
     setOpened(prev => { const set = new Set(prev); if (next) set.add(id); else set.delete(id); return set; });
     setClosed(prev => { const set = new Set(prev); if (next) set.delete(id); else set.add(id); return set; });
-  };
+  }, []);
   return (
     <div className="wfd">
       {totals.running > 0 || totals.agentsOk + totals.agentsFailed > 0 ? (
@@ -101,7 +108,7 @@ export function WorkflowDock({ views, onStop, actions }: { views: readonly Workf
         </div>
       ) : null}
       <ul className="wfd-list">
-        {shown.map(view => <WorkflowRow key={view.block.callId} view={view} now={now} open={isOpen(view)} onToggle={() => toggle(view)} onStop={onStop} actions={actions} />)}
+        {shown.map(view => <WorkflowRow key={view.block.callId} view={view} now={now} open={isOpen(view)} onToggle={toggle} onStop={onStop} actions={actions} />)}
       </ul>
       {!showAll && visible.length > shown.length && <button type="button" className="wfd-more" onClick={() => setShowAll(true)}>Show {visible.length - shown.length} more</button>}
     </div>

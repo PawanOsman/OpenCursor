@@ -39,7 +39,8 @@ import { BackgroundTasks } from "./backgroundTasks";
 import type { ToolOutcome } from "./toolOutcome";
 import { ActivityLedger } from "./taskState";
 import { RetrievalProgress } from "./retrievalProgress";
-import { ContextArchive } from "./contextArchive";
+import { ContextArchive, HistoryTranscript } from "./contextArchive";
+import { MAX_TOOL_IMAGES, dropStaleImages } from "./imageRetention";
 import { DeferredToolSchemas, OPTIONAL_BUILTIN_TOOLS } from "./deferredTools";
 import { restoreContext, saveContext } from "./contextState";
 import { buildUserInfoBlock, buildOpenFilesBlock } from "../context/cursorContext";
@@ -150,23 +151,20 @@ function registerReleasable(register: RunAgentOptions["registerSubagentAbort"], 
 	return () => { live = undefined; };
 }
 
+/**
+ * The `mcp__<server>__<tool>` name of a CallMcpTool target, exactly as `mcpManager.listTools()` exposes it. A pair the
+ * list does not hold keeps its literal spelling, which then matches a listed tool only when it is that tool's own name.
+ */
+export function qualifiedMcpToolName(server: unknown, toolName: unknown): string {
+	const s = String(server ?? "").trim();
+	const t = String(toolName ?? "").trim();
+	let listed: string | undefined;
+	try { listed = mcpManager.listTools().find(entry => entry.server === s && entry.tool.name === t)?.qualifiedName; } catch { /* registry unavailable: literal name */ }
+	return listed ?? `mcp__${s}__${t}`;
+}
+
 // Review mode auto-allows only MCP tools their server annotates as read-only.
 setMcpReadOnlyResolver(name => mcpManager.listTools().some(t => t.qualifiedName === name && t.tool.annotations?.readOnlyHint === true));
-
-/** Searchable text view of the lossless conversation; binary images stay in chat. */
-function archivedTranscript(steps: Step[]): string {
-	return steps.map((s) => {
-		if (s.kind === "user") {
-			const files = (s.attachments ?? []).filter((a) => a.kind === "text")
-				.map((a) => `\nAttached file: ${a.name}\n${a.data}`).join("\n");
-			return `## ${s.synthetic ? "System note" : "User"}\n${s.text}${files}`;
-		}
-		if (s.kind === "assistant") {
-			return `## Assistant\n${s.text}\n${s.calls.map((c) => `Tool call: ${c.name} (${c.id})\n${c.arguments}`).join("\n")}`;
-		}
-		return `## Tool result: ${s.name} (${s.callId}, ${s.status})\n${s.output}`;
-	}).join("\n\n");
-}
 
 /**
  * Tools whose description carries protocol the model must not lose mid-run
@@ -360,6 +358,16 @@ function unscopeModel(id: string): string {
 	return i >= 0 ? id.slice(i + 2) : id;
 }
 
+/**
+ * The transcript a forked subagent starts from: a new list of the parent's step objects. Steps are never edited after they are
+ * recorded (every rewrite, in either run, replaces the entry in its own list), so no deep copy is needed. Only the first step
+ * is copied, one level deep: the checkpoint digest cache is keyed by a transcript's first step (contextState.ts), and parent
+ * and child must not evict each other's entry.
+ */
+export function forkHistory(steps: readonly Step[]): Step[] {
+	return steps.length ? [{ ...steps[0] }, ...steps.slice(1)] : [];
+}
+
 async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 	const { apiBaseUrl, apiKey, model, prompt, attachments, history: persistedHistory, maxTokens, maxSteps, autoContinue, contextTokens, sampling, modelParams, anthropic, oauthKind, systemPromptOverride, extraInstructions, enableFileReading, enableTerminalSuggestions, enableWorkspaceContext, approve, isSubagent, customSubagents, teams, activeTeamIds, subagentModel, availableModels, registerSubagentAbort, askUser, onAfterRun, onBeforeShell, onAfterEdit, onHook, signal, emit: rawEmit } = opts;
 	const chatOnly = !!oauthKind && !supportsOAuthTools(oauthKind);
@@ -379,6 +387,21 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 		history.push(...steps);
 		persistedHistory.push(...steps);
 	};
+	/**
+	 * A tool image too old to be sent again (see buildMessages) is no longer needed by the run: swap its step, in every list
+	 * this run holds, for the image-free step the saved file already contains. Steps are shared with the conversation store, so
+	 * they are replaced, never edited. The lossless transcript is done in batches, because replacing one of its steps restarts
+	 * the running checkpoint digest (contextState.ts).
+	 */
+	const releaseStaleImages = () => {
+		dropStaleImages(history);
+		const saved = opts.contextState?.checkpoint?.steps;
+		if (Array.isArray(saved)) dropStaleImages(saved);
+		dropStaleImages(persistedHistory, MAX_TOOL_IMAGES);
+	};
+	/** Text of the conversation while the model pages through it; released once it stops (see the request loop). */
+	const historyTranscript = new HistoryTranscript();
+	let historyPaged = false;
 	let tokensUsed = opts.goal?.tokensUsed ?? 0;
 	const budgetExhausted = () => Boolean(opts.budgetExhausted?.() || (opts.goal?.tokenBudget && tokensUsed >= opts.goal.tokenBudget));
 	const emit = coalesceEmit(event => {
@@ -451,11 +474,10 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 				return archive.read({ ...input, id });
 			}
 			if (input.id === "history") {
-				// Do not retain another full transcript snapshot on each page read.
+				// One rendered transcript serves consecutive page reads and is only extended by new steps.
 				// The history alias stays valid as the append-only transcript grows.
-				const snapshot = new ContextArchive();
-				const id = snapshot.store(archivedTranscript(persistedHistory), "Conversation history");
-				return snapshot.read({ ...input, id }).replace(`id: ${id}`, "id: history");
+				historyPaged = true;
+				return historyTranscript.read(persistedHistory, input);
 			}
 			const id = input.id === "tools" ? deferredBuiltins?.catalogId ?? archive.store("No optional built-in tools are available in this run.", "Built-in tool catalog")
 				: input.id === "mcp" ? deferredTools?.catalogId ?? archive.store(mcpSchemas.map(s => JSON.stringify(s)).join("\n"), "MCP tool catalog") : input.id;
@@ -546,7 +568,7 @@ async function runAgentInWorkspace(opts: RunAgentOptions): Promise<void> {
 			if (duplicate) return `Task ${duplicate} is already running. Its result will be delivered automatically; continue independent work.`;
 			if (!taskOpts?.workflow && activeAgents.size >= background.limit) return `error: ${background.limit} collaborators are already running. Continue independent work or wait for a result.`;
 			const childId = resumed?.id ?? callId ?? `task_${Date.now()}_${++childSequence}`;
-			const collaborator: Collaborator = resumed ?? { id: childId, title: taskOpts?.description || subagentName || "subagent", type: subagentName, model: subModel, readonly: subReadonly, status: "running", history: taskOpts?.fork ? structuredClone(persistedHistory) : [], mailbox: [], updatedAt: Date.now() };
+			const collaborator: Collaborator = resumed ?? { id: childId, title: taskOpts?.description || subagentName || "subagent", type: subagentName, model: subModel, readonly: subReadonly, status: "running", history: taskOpts?.fork ? forkHistory(persistedHistory) : [], mailbox: [], updatedAt: Date.now() };
 			if (!resumed && !taskOpts?.workflow) collaborators.push(collaborator);
 			collaborator.status = "running"; collaborator.model = subModel; collaborator.readonly = subReadonly;
 			const parentRequests = persistedHistory.filter((s): s is Extract<Step, { kind: "user" }> => s.kind === "user" && !s.synthetic && !s.notification).map((s, i) => `User request ${i + 1}:\n${s.text}`).join("\n\n");
@@ -1392,6 +1414,11 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 				if (opts.contextState) saveContext(persistedHistory, history, opts.contextState);
 			}
 			const messages = buildMessages(system, fitted);
+			// Those messages already carry a note in place of each image that is too old; let go of the images themselves.
+			releaseStaleImages();
+			// Keep the transcript text only while the model is paging through it.
+			if (!historyPaged) historyTranscript.release();
+			historyPaged = false;
 			const requestTokenEstimate = stepsTokens(fitted) + overheadTokens;
 
 			let assistantText = "";
@@ -1702,7 +1729,9 @@ ${ledger.render({ request: currentRequestText(history), todos: toolCtx.todos })}
 				await opts.onRunEvent?.({ type: "tool-intent", at: Date.now(), data: { callId: call.id, name: resolvedName, input: opts.fullRunEvents ? input : briefToolInput(input) } });
 				// MCP tool dispatch (same hard timeout + countdown as built-ins).
 				if (resolvedName.startsWith("mcp__") || resolvedName === "CallMcpTool") {
-					const mcpName = resolvedName === "CallMcpTool" ? `mcp__${String(input.server ?? "").trim()}__${String(input.toolName ?? "").trim()}` : resolvedName;
+					// CallMcpTool names a server and a tool: use the qualified name the tool list gives that pair (cleaned, and tagged
+					// when two server names clean to the same prefix), so approval rules and the card name the server that runs.
+					const mcpName = resolvedName === "CallMcpTool" ? qualifiedMcpToolName(input.server, input.toolName) : resolvedName;
 					const mcpInput = resolvedName === "CallMcpTool" ? input.arguments ?? {} : input;
 					if (resolvedName === "CallMcpTool" && (!input.server || !input.toolName)) {
 						results[i] = { status: "error", output: "error: CallMcpTool requires server and toolName" };

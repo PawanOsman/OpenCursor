@@ -21,6 +21,9 @@
 //   CODESIGNTOOL_COMMAND(_ARGS) optional replacement for "java -jar <jar>" (an executable and a JSON array of leading args)
 //   OPENCURSOR_REQUIRE_SIGNING=1  fail the build instead of skipping when the variables above are missing (use for releases)
 //   ESIGNER_VERIFY=0           skip the Authenticode check that follows each signature
+//   ESIGNER_ARGFILE=0          pass the password and TOTP secret as command-line arguments (the old behaviour). By default they
+//                              go in a private temporary argument file (@file), so they do not show in the process list; if
+//                              the tool rejects that, the hook falls back to arguments once and says so
 // Without the credentials the build still works and produces unsigned files, with a warning.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -55,18 +58,41 @@ function toolCommand(env = process.env, platform = process.platform) {
   return { command: java, args: ['-jar', path.join(jarDir, jar)] };
 }
 
-/** One argv entry per option, so a password with quotes or symbols needs no shell quoting. */
-function signArguments(env, input, outputDir) {
+/** The options that hold secrets. */
+function secretArguments(env) {
+  return [
+    `-password=${env.ES_PASSWORD}`,
+    // Without a TOTP secret CodeSignTool asks for the one-time code itself (terminal prompt or SSL.com's dialog).
+    ...(env.ES_TOTP_SECRET ? [`-totp_secret=${env.ES_TOTP_SECRET}`] : []),
+  ];
+}
+
+/**
+ * One argv entry per option, so a password with quotes or symbols needs no shell quoting. With `secretsFile` the secret
+ * options are read by the tool from that file (an "@file" argument) and are not on the command line.
+ */
+function signArguments(env, input, outputDir, secretsFile) {
   return [
     'sign',
     `-username=${env.ES_USERNAME}`,
-    `-password=${env.ES_PASSWORD}`,
+    ...(secretsFile ? [`@${secretsFile}`] : secretArguments(env)),
     ...(env.ES_CREDENTIAL_ID ? [`-credential_id=${env.ES_CREDENTIAL_ID}`] : []),
-    // Without a TOTP secret CodeSignTool asks for the one-time code itself (terminal prompt or SSL.com's dialog).
-    ...(env.ES_TOTP_SECRET ? [`-totp_secret=${env.ES_TOTP_SECRET}`] : []),
     `-input_file_path=${input}`,
     `-output_dir_path=${outputDir}`,
   ];
+}
+
+/** Text of an argument file: one quoted argument per line (quotes and backslashes escaped; "#" would start a comment unquoted). */
+function argumentFileText(args) {
+  return args.map(arg => `"${String(arg).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join('\n') + '\n';
+}
+
+/** Writes the secret options to a file only this user can read, in a folder of its own. Returns the file and a cleanup. */
+function writeSecretsFile(env) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-esigner-args-'));
+  const file = path.join(dir, 'args.txt');
+  fs.writeFileSync(file, argumentFileText(secretArguments(env)), { mode: 0o600 });
+  return { file, remove: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
 /** `interactive` lets the tool prompt for the one-time code: it shares the terminal's input and its output is shown live. */
@@ -110,6 +136,8 @@ async function verifySignature(file) {
 function createSigner({ env = process.env, run = runProcess, verify = verifySignature, sleep = wait, now = Date.now, log = console } = {}) {
   let queue = Promise.resolve();
   let warned = false;
+  // Whether this CodeSignTool reads "@file" arguments: assumed until one run with a file fails and the same run without it works.
+  let argFile = env.ESIGNER_ARGFILE !== '0';
 
   async function signOne(requested) {
     const file = path.resolve(requested);
@@ -125,9 +153,19 @@ function createSigner({ env = process.env, run = runProcess, verify = verifySign
       const signed = path.join(outDir, path.basename(file));
       for (let attempt = 0; ; attempt++) {
         // CodeSignTool loads .\conf\code_sign_tool.properties relative to the working directory, so run it from its own folder.
-        const result = await run(command, [...args, ...signArguments(env, file, outDir)], env.CODESIGNTOOL_PATH, !env.ES_TOTP_SECRET);
+        const secrets = argFile ? writeSecretsFile(env) : undefined;
+        let result;
+        try { result = await run(command, [...args, ...signArguments(env, file, outDir, secrets?.file)], env.CODESIGNTOOL_PATH, !env.ES_TOTP_SECRET); }
+        finally { secrets?.remove(); }
         // CodeSignTool has been known to exit 0 after printing an error, so a signed copy must exist as well.
         if (result.code === 0 && fs.existsSync(signed)) break;
+        // A tool that does not read argument files fails before it contacts the service: try once the old way and remember.
+        if (secrets && !/\b(otp|totp|one[- ]time)\b/i.test(result.output)) {
+          argFile = false;
+          log.warn('  • CodeSignTool did not accept the argument file; passing the password as an argument instead (set ESIGNER_ARGFILE=0 to skip this try)');
+          attempt--;
+          continue;
+        }
         // A one-time code is good for one 30 second window; if the tool rejected it, wait for the next window.
         if (attempt >= OTP_RETRIES || !/\b(otp|totp|one[- ]time)\b/i.test(result.output)) {
           throw new Error(`CodeSignTool could not sign ${path.basename(file)} (exit ${result.code}): ${failureSummary(result.output)}`);
@@ -156,3 +194,4 @@ module.exports.createSigner = createSigner;
 module.exports.missingSettings = missingSettings;
 module.exports.toolCommand = toolCommand;
 module.exports.signArguments = signArguments;
+module.exports.argumentFileText = argumentFileText;

@@ -63,10 +63,9 @@ export function useNavHistory(activeId: string | undefined, knownIds: readonly s
     setNav(result.state);
     if (result.target !== key) go(result.target);
   };
-  return {
-    canBack: canStep(nav, -1, exists),
-    canForward: canStep(nav, 1, exists),
-    back: () => step(-1),
-    forward: () => step(1),
-  };
+  // One object per answer, with callbacks that never change: memoised chrome does not render again on every streamed frame.
+  const stepRef = React.useRef(step);
+  stepRef.current = step;
+  const canBack = canStep(nav, -1, exists), canForward = canStep(nav, 1, exists);
+  return React.useMemo(() => ({ canBack, canForward, back: () => stepRef.current(-1), forward: () => stepRef.current(1) }), [canBack, canForward]);
 }

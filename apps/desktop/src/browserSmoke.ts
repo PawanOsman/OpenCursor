@@ -133,7 +133,7 @@ export async function runBrowserSmoke(win: BrowserWindow, mock: MockProvider, ho
     check((await ok({ action: "handle_dialog", accept: true })).includes("Accepted"), "handle_dialog");
     check(await evalPage("document.getElementById('out').textContent") === "yes", "confirm result not delivered to the page");
     const file = path.join(tmp, "upload.txt"); await fs.writeFile(file, "hello");
-    await ok({ action: "upload_file", selector: "#file", paths: [file], snapshot: false });
+    await ok({ action: "upload_file", selector: "#file", paths: [file], snapshot: false, workspace_root: tmp });
     check(await evalPage("document.getElementById('out').textContent") === "files:1", "upload_file did not reach the input");
     await ok({ action: "click", ref: ref(snap, "button", "Inner button"), snapshot: false });
     check(await evalPage("document.querySelector('iframe').contentDocument.title") === "inner-clicked", "click inside the iframe failed");

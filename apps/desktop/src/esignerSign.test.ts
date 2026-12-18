@@ -18,6 +18,7 @@ const esigner = createRequire(__filename)("../scripts/esigner-sign.cjs") as {
   missingSettings(env: Record<string, string | undefined>): string[];
   toolCommand(env: Record<string, string | undefined>, platform?: string): { command: string; args: string[] };
   signArguments(env: Record<string, string | undefined>, input: string, outDir: string): string[];
+  argumentFileText(args: string[]): string;
 };
 
 type Run = (command: string, args: string[]) => Promise<{ code: number; output: string }>;
@@ -25,7 +26,7 @@ type Run = (command: string, args: string[]) => Promise<{ code: number; output: 
 let dir = "";
 let file = "";
 const quiet = { log: vi.fn(), warn: vi.fn() };
-const settings = (): Record<string, string> => ({ ES_USERNAME: "me@example.com", ES_PASSWORD: 'p"a$$ w0rd', ES_TOTP_SECRET: "TOTPSECRET", ES_CREDENTIAL_ID: "cred-1", CODESIGNTOOL_PATH: path.join(dir, "tool"), CODESIGNTOOL_COMMAND: "fake-java", CODESIGNTOOL_COMMAND_ARGS: JSON.stringify(["-jar", "x.jar"]) });
+const settings = (): Record<string, string> => ({ ESIGNER_ARGFILE: "0", ES_USERNAME: "me@example.com", ES_PASSWORD: 'p"a$$ w0rd', ES_TOTP_SECRET: "TOTPSECRET", ES_CREDENTIAL_ID: "cred-1", CODESIGNTOOL_PATH: path.join(dir, "tool"), CODESIGNTOOL_COMMAND: "fake-java", CODESIGNTOOL_COMMAND_ARGS: JSON.stringify(["-jar", "x.jar"]) });
 const optionOf = (args: string[], name: string) => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2);
 
 /** A stand-in for CodeSignTool: writes the "signed" copy into -output_dir_path, like the real tool. */
@@ -199,5 +200,42 @@ describe("locating CodeSignTool", () => {
   it("reports which settings are missing", () => {
     expect(esigner.missingSettings({ ES_USERNAME: "a" })).toEqual(["ES_PASSWORD", "CODESIGNTOOL_PATH"]);
     expect(esigner.missingSettings(settings())).toEqual([]);
+  });
+
+  it("keeps the password and TOTP secret off the command line by default (argument file)", async () => {
+    const seen: { args: string[]; text: string; folder: string }[] = [];
+    const tool = fakeTool();
+    const run: Run = async (command, args) => {
+      const at = args.find(arg => arg.startsWith("@"))!;
+      seen.push({ args, text: fs.readFileSync(at.slice(1), "utf8"), folder: path.dirname(at.slice(1)) });
+      return tool(command, args);
+    };
+    const { ESIGNER_ARGFILE: _off, ...env } = settings();
+    await esigner.createSigner({ env, run, verify: vi.fn(), log: quiet })({ path: file });
+    expect(fs.readFileSync(file, "utf8")).toBe("binary+signed");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].args.join(" ")).not.toContain("w0rd");
+    expect(seen[0].args.join(" ")).not.toContain("TOTPSECRET");
+    expect(optionOf(seen[0].args, "username")).toBe("me@example.com");
+    expect(seen[0].text).toBe('"-password=p\\"a$$ w0rd"\n"-totp_secret=TOTPSECRET"\n');
+    expect(fs.existsSync(seen[0].folder)).toBe(false);
+    expect(quiet.warn).not.toHaveBeenCalled();
+  });
+
+  it("falls back to arguments once when the tool does not read argument files, and remembers", async () => {
+    const calls: string[][] = [];
+    const tool = fakeTool();
+    const run: Run = async (command, args) => { calls.push(args); return args.some(arg => arg.startsWith("@")) ? { code: 2, output: "Unmatched argument at index 2" } : tool(command, args); };
+    const { ESIGNER_ARGFILE: _off, ...env } = settings();
+    const sign = esigner.createSigner({ env, run, verify: vi.fn(), log: quiet });
+    await sign({ path: file });
+    await sign({ path: file });
+    expect(calls.map(args => args.some(arg => arg.startsWith("@")))).toEqual([true, false, false]);
+    expect(optionOf(calls[1], "password")).toBe('p"a$$ w0rd');
+    expect(quiet.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("quotes every line of an argument file", () => {
+    expect(esigner.argumentFileText(['-password=a\\b"c #d'])).toBe('"-password=a\\\\b\\"c #d"\n');
   });
 });

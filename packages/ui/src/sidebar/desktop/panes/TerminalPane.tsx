@@ -26,6 +26,7 @@ import { TerminalView, type TerminalViewHandle } from "./TerminalView";
 import {
   DEFAULT_TERMINAL_SETTINGS, initialTerminalTabs, isTerminalSettings, samePath, SCROLLBACK_CHOICES, terminalInput, terminalTabsReducer, type CursorStyle,
 } from "./terminalModel";
+import { preloadXterm } from "./xtermLoader";
 
 type Menu = "profiles" | "settings" | null;
 
@@ -49,6 +50,12 @@ export function TerminalPane({ root, expanded, visible, onExpand, onClose, reque
   latest.current = { tabsState, root, settings };
 
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  // xterm.js is a separate file (not in the page's start-up script). Fetch it while the shells are being listed, so the first
+  // view can attach at once; a failure here is reported, with a retry, by the view that needs it.
+  React.useEffect(() => {
+    if (getDesktopApi()?.terminal) preloadXterm();
+  }, []);
 
   const create = React.useCallback(async (profile?: string, hostId?: string): Promise<string | undefined> => {
     const terminal = getDesktopApi()?.terminal;

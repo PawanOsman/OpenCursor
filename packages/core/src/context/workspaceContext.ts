@@ -98,6 +98,8 @@ export function getActiveSelection(): string | undefined {
 function git(args: string[]): Promise<string> {
   // A neutral fallback directory may sit inside some unrelated repository.
   if (!hasWorkspaceFolder()) return Promise.resolve("");
+  // A folder the user has not trusted may ship its own .git: git reads that configuration on every call, so none is made.
+  if (vscode.workspace.isTrusted === false) return Promise.resolve("");
   const root = getWorkspaceRoot();
   return new Promise((res) => {
     // Read-only context must not execute anything the repository configures (fsmonitor, hooks, filters, ...), nor a
@@ -109,8 +111,45 @@ function git(args: string[]): Promise<string> {
     let o = "";
     c.stdout.on("data", (d) => (o += d));
     c.on("error", () => { clearTimeout(timer); res(""); });
-    c.on("close", () => { clearTimeout(timer); res(o.trim()); });
+    c.on("close", () => { clearTimeout(timer); res(o.replace(/\s+$/, "")); });
   });
+}
+
+/**
+ * Changed and untracked files in the layout of `git status --short`, read without `git status`. To decide whether a file
+ * whose timestamps differ from the index really changed, `git status` (like `git ls-files -m`) hashes its content, and
+ * hashing runs the `filter.<name>.clean` or `filter.<name>.process` command that .gitattributes selects and the repository's
+ * own configuration defines: a program chosen by the folder, run on every message. A filter name is arbitrary, so it cannot be
+ * switched off from the command line. The three commands below never read file content (`GIT_STATUS_ARGS` is checked by a
+ * test): the index is compared with HEAD, file metadata with the index, and untracked names are listed.
+ * The price: a file that was rewritten with identical content shows as modified until something refreshes the index.
+ */
+export const GIT_STATUS_ARGS = {
+  staged: ["diff-index", "--cached", "--name-status", "--no-renames", "HEAD"],
+  unstaged: ["diff-files", "--name-status", "--no-renames"],
+  untracked: ["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory"],
+} as const;
+
+async function gitStatusShort(): Promise<string> {
+  const [staged, unstaged, untracked] = await Promise.all([
+    git([...GIT_STATUS_ARGS.staged]), git([...GIT_STATUS_ARGS.unstaged]), git([...GIT_STATUS_ARGS.untracked]),
+  ]);
+  const changed = new Map<string, [string, string]>();
+  const collect = (output: string, column: 0 | 1) => {
+    for (const line of output.split("\n")) {
+      const tab = line.indexOf("\t");
+      if (tab < 1) continue;
+      const file = line.slice(tab + 1);
+      const entry = changed.get(file) ?? [" ", " "];
+      entry[column] = line[0];
+      changed.set(file, entry);
+    }
+  };
+  collect(staged, 0);
+  collect(unstaged, 1);
+  const lines = [...changed].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([file, [x, y]]) => `${x}${y} ${file}`);
+  for (const file of untracked.split("\n")) if (file) lines.push(`?? ${file}`);
+  return lines.join("\n");
 }
 
 export async function getGitContext(): Promise<string> {
@@ -118,7 +157,7 @@ export async function getGitContext(): Promise<string> {
   if (!branch) {
     return "";
   }
-  const status = await git(["status", "--short"]);
+  const status = await gitStatusShort();
   const parts = [`Branch: ${branch}`];
   if (status) {
     parts.push(`Status:\n${status.split("\n").slice(0, 30).join("\n")}`);

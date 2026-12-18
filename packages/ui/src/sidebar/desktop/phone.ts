@@ -61,12 +61,9 @@ export function usePhoneSheet(controller: DockController): PhoneSheet {
     setChat(false);
     if (controller.isOpen(id)) controller.setExpanded(id); else controller.open(id);
   }, [controller]);
-  return {
-    phone,
-    sheet: phone ? sheetOf(open, expanded, chat) : expanded,
-    showChat,
-    showPane,
-  };
+  const sheet = phone ? sheetOf(open, expanded, chat) : expanded;
+  // Context value: the same object until one of its fields changes.
+  return React.useMemo(() => ({ phone, sheet, showChat, showPane }), [phone, sheet, showChat, showPane]);
 }
 
 export const PhoneSheetContext = React.createContext<PhoneSheet | undefined>(undefined);

@@ -59,7 +59,9 @@ vi.mock("../integrations/mcpClient", async () => ({
 }));
 vi.mock("../logging", () => ({ logError: vi.fn() }));
 
-import { runAgent } from "./loop";
+import { forkHistory, runAgent } from "./loop";
+import { MAX_TOOL_IMAGES, dropStaleImages, pruneStaleImagesForStorage } from "./imageRetention";
+import { ContextArchive, archivedTranscript } from "./contextArchive";
 
 const call = (name: string, input: unknown, id: string): ToolCall => ({ name, arguments: JSON.stringify(input), id });
 const toolTurn = (...calls: ToolCall[]): ProviderEvent[] => [...calls.map((c): ProviderEvent => ({ type: "tool-call", call: c })), { type: "done", finishReason: "tool_calls" }];
@@ -282,5 +284,88 @@ describe("Computer tool calls through the loop", () => {
 		expect(host.held).toBe(0);
 		expect(host.disposed).toBe(1);
 		expect(fixture.requests).toHaveLength(2);
+	});
+});
+
+describe("memory held by a long run (audit P4, P11, P17)", () => {
+	const imageParts = (request: StreamChatOpts) => request.messages.flatMap(m => m.role === "tool" && Array.isArray(m.content) ? m.content.filter(part => part.type === "image_url") : []);
+	const withImage = (steps: Step[]) => steps.filter(step => step.kind === "tool-result" && step.image);
+
+	it("lets go of screenshots the model is no longer sent, without changing any request", async () => {
+		const shots = 12;
+		const { history, events } = await run([
+			...Array.from({ length: shots }, (_, i) => toolTurn(call("Computer", { action: "screenshot" }, `s${i}`))),
+			answer("done"),
+		], { maxSteps: 40 });
+		expect(events.filter(event => event.type === "error")).toEqual([]);
+		// Every request carried the newest images and a note for each older one, exactly as before
+		fixture.requests.forEach((request, index) => {
+			expect(imageParts(request)).toHaveLength(Math.min(index, MAX_TOOL_IMAGES));
+			const notes = request.messages.filter(m => m.role === "tool" && typeof m.content === "string" && m.content.endsWith("\n[earlier screenshot omitted]"));
+			expect(notes).toHaveLength(Math.max(0, index - MAX_TOOL_IMAGES));
+			expect(JSON.stringify(request.messages)).not.toContain("omitted]\\n[earlier");
+		});
+		// The lossless transcript keeps fewer than two budgets of images instead of all twelve
+		expect(history.filter(step => step.kind === "tool-result")).toHaveLength(shots);
+		expect(withImage(history).length).toBeLessThan(2 * MAX_TOOL_IMAGES);
+		expect(withImage(history).length).toBeGreaterThanOrEqual(MAX_TOOL_IMAGES);
+		// What is written to disk is the same as without the in-memory drop: the newest four images, a note for the rest
+		const stored = pruneStaleImagesForStorage(history);
+		expect(withImage(stored)).toHaveLength(MAX_TOOL_IMAGES);
+		expect(stored.filter(step => step.kind === "tool-result" && step.output.endsWith("\n[earlier screenshot omitted]"))).toHaveLength(shots - MAX_TOOL_IMAGES);
+		expect(JSON.stringify(stored)).not.toContain("omitted]\\n[earlier");
+		// The transcript the user sees is built from events, which still carry every screenshot
+		const completed = events.filter((event): event is Extract<AgentEvent, { type: "tool-call-completed" }> => event.type === "tool-call-completed");
+		expect(completed.filter(event => event.shots?.length)).toHaveLength(shots);
+	});
+
+	it("pages through the conversation with the bytes a full rebuild gives", async () => {
+		const { history } = await run([
+			toolTurn(call("ReadContext", { id: "history" }, "h1")),
+			toolTurn(call("ReadContext", { id: "history", start_line: 2 }, "h2"), call("ReadContext", { id: "history", pattern: "Notepad" }, "h3")),
+			toolTurn(call("Computer", { action: "screenshot" }, "s1")),
+			toolTurn(call("ReadContext", { id: "history", pattern: "Screen: display" }, "h4")),
+			answer("done"),
+		]);
+		const rebuilt = (callId: string, input: object, visible = history.findIndex(step => step.kind === "tool-result" && step.callId === callId)) => {
+			const snapshot = new ContextArchive();
+			const id = snapshot.store(archivedTranscript(history.slice(0, visible)), "Conversation history");
+			return snapshot.read({ ...input, id }).replace(`id: ${id}`, "id: history");
+		};
+		const output = (callId: string) => (history.find(step => step.kind === "tool-result" && step.callId === callId) as Extract<Step, { kind: "tool-result" }>).output;
+		expect(output("h1")).toBe(rebuilt("h1", {}));
+		expect(output("h1")).toMatch(/^id: history\n/);
+		expect(output("h1")).toContain("Open Notepad and type hello");
+		// Siblings of one turn may see each other's result, depending on which settled first
+		const h2 = history.findIndex(step => step.kind === "tool-result" && step.callId === "h2");
+		expect([rebuilt("h2", { start_line: 2 }, h2), rebuilt("h2", { start_line: 2 }, h2 + 1)]).toContain(output("h2"));
+		expect([rebuilt("h3", { pattern: "Notepad" }, h2), rebuilt("h3", { pattern: "Notepad" }, h2 + 1)]).toContain(output("h3"));
+		expect(output("h4")).toBe(rebuilt("h4", { pattern: "Screen: display" }));
+		expect(output("h4")).toContain("match_line");
+	});
+
+	it("starts a fork from the parent's step objects instead of a deep copy", () => {
+		const parent: Step[] = [
+			{ kind: "user", text: "go", attachments: [{ kind: "text", name: "a.txt", data: "x".repeat(1000) }] } as Step,
+			{ kind: "assistant", text: "", calls: [call("Computer", { action: "screenshot" }, "c1")] },
+			{ kind: "tool-result", callId: "c1", name: "Computer", status: "completed", output: "shot", image: { mime: "image/png", base64: "QUJD" } },
+		];
+		const frozen = JSON.stringify(parent);
+		const child = forkHistory(parent);
+		expect(child).not.toBe(parent);
+		expect(child).toEqual(parent);
+		// The first step is its own object (the checkpoint digest cache is keyed by it); its content and the rest are shared
+		expect(child[0]).not.toBe(parent[0]);
+		expect((child[0] as Extract<Step, { kind: "user" }>).attachments).toBe((parent[0] as Extract<Step, { kind: "user" }>).attachments);
+		expect(child[1]).toBe(parent[1]);
+		expect(child[2]).toBe(parent[2]);
+		// What a child run does to its list (append, replace) leaves the parent's list and steps alone
+		child.push({ kind: "user", text: "child prompt" });
+		for (let i = 0; i < MAX_TOOL_IMAGES; i++) child.push({ kind: "tool-result", callId: `n${i}`, name: "Computer", status: "completed", output: "shot", image: { mime: "image/png", base64: "QUJD" } });
+		expect(dropStaleImages(child)).toBe(1);
+		expect(child[2]).not.toBe(parent[2]);
+		expect(parent).toHaveLength(3);
+		expect(JSON.stringify(parent)).toBe(frozen);
+		expect(forkHistory([])).toEqual([]);
 	});
 });

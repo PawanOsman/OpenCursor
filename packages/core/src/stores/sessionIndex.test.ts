@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionIndex, transcriptFileName } from "./sessionIndex";
+import { journalFile, readTranscriptSync, TranscriptWriter } from "./transcriptFile";
 import { createFakeBackend, namespaceKey, seedFolder as seed } from "./fakeFolderBackend";
 import { FOLDER_META_KEY, SESSION_SIDECAR_FILE } from "./folderBackend";
 
@@ -89,6 +90,22 @@ describe("SessionIndex", () => {
     fs.writeFileSync(transcript, JSON.stringify(body));
     const found = await new SessionIndex(backend).scan();
     expect(found[0].folder).toMatchObject({ path: folder, name: "gamma" });
+  });
+
+  it("recovers the folder from a run-start that is only in the transcript's journal", async () => {
+    const backend = createFakeBackend(root);
+    const folder = path.join(root, "hidden", "delta");
+    const seeded = await seed(backend, folder, ["ran"]);
+    const transcript = path.join(seeded.storageDir, "conversations", transcriptFileName(seeded.ids[0]));
+    const read = readTranscriptSync(transcript);
+    const writer = new TranscriptWriter(transcript, seeded.ids[0]);
+    writer.adopt(read.body as never, read.disk);
+    await writer.save({ ...(read.body as { turns: unknown[]; steps: unknown[] }), runEvents: [{ runId: "r", type: "run-start", at: 2, data: { workspaceRoot: folder } }] });
+    // The base file alone does not hold the event.
+    expect(fs.readFileSync(transcript, "utf8")).not.toContain("run-start");
+    expect(fs.existsSync(journalFile(transcript))).toBe(true);
+    const found = await new SessionIndex(backend).scan();
+    expect(found[0].folder).toMatchObject({ path: folder, name: "delta" });
   });
 
   it("labels a store nothing can name as unknown, and heals when the folder is remembered later", async () => {

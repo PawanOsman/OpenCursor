@@ -31,12 +31,21 @@ export async function writeFileDurable(file: string, text: string): Promise<void
 }
 
 /**
- * Desktop state in one JSON file. Reads see every update at once (the value is set in memory before anything is written), and the
- * writes are queued one after another, each saving everything known at that moment, so quick consecutive updates lose nothing.
+ * Desktop state in one JSON file. Reads see every update at once (the value is set in memory before anything is written).
+ * Writes are coalesced: at most one is in progress and one waits behind it, and the waiting one saves everything known when it
+ * starts, so a burst of updates costs one or two writes and loses nothing. The promise of an update settles with the write
+ * that contains it. Nothing is delayed by a timer, so there is no extra window in which an exit could lose an update.
  */
 export class DiskMemento {
   private values: Record<string, unknown> = {};
+  /** Copies handed to readers, made on the first read of a key and dropped when that key is updated. */
+  private readCopies = new Map<string, unknown>();
+  /** Settles when the write in progress (if any) and the one waiting behind it are done; never rejects. */
   private tail: Promise<void> = Promise.resolve();
+  /** The write that has not started yet; updates made until it starts share it. */
+  private waiting?: Promise<void>;
+  /** Writes started since start (diagnostics and tests). */
+  writes = 0;
   /** Where a damaged state file was moved on the last start, when there was one. */
   quarantinedTo?: string;
   constructor(private readonly file: string) {}
@@ -57,20 +66,44 @@ export class DiskMemento {
       console.warn(`Desktop state file ${path.basename(this.file)} was damaged and has been set aside${this.quarantinedTo ? ` as ${path.basename(this.quarantinedTo)}` : ""}; starting empty.`);
       this.values = {};
     }
+    this.readCopies.clear();
   }
   keys(): readonly string[] { return Object.keys(this.values); }
-  get<T>(key: string, fallback?: T): T | undefined { return Object.hasOwn(this.values, key) ? structuredClone(this.values[key]) as T : fallback; }
+  /**
+   * The stored value. Strings, numbers and booleans are returned as they are. An object or array is copied once and that copy
+   * is returned to every reader until the key is updated (it used to be copied again for every call): a caller that changes
+   * what it got changes what later readers of that key get, as with VS Code's own Memento, but never what is saved.
+   */
+  get<T>(key: string, fallback?: T): T | undefined {
+    if (!Object.hasOwn(this.values, key)) return fallback;
+    const value = this.values[key];
+    if (value === null || typeof value !== "object") return value as T;
+    let copy = this.readCopies.get(key);
+    if (copy === undefined) { copy = structuredClone(value); this.readCopies.set(key, copy); }
+    return copy as T;
+  }
   update(key: string, value: unknown): Promise<void> {
     // Visible to get() right away; only the disk write is asynchronous.
     const next = { ...this.values };
     if (value === undefined) delete next[key]; else next[key] = structuredClone(value);
     this.values = next;
-    const operation = this.tail.then(async () => {
-      await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      await writeFileDurable(this.file, JSON.stringify(this.values));
-    });
-    this.tail = operation.catch(() => {});
-    return operation;
+    this.readCopies.delete(key);
+    if (!this.waiting) {
+      const write = this.tail.then(async () => {
+        // From here on a new update needs a write of its own: this one serializes what is known now.
+        this.waiting = undefined;
+        this.writes++;
+        await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+        await writeFileDurable(this.file, JSON.stringify(this.values));
+      });
+      this.waiting = write;
+      this.tail = write.catch(() => {});
+    }
+    return this.waiting;
+  }
+  /** Resolves once every update made so far has been written (or its write has failed). For shutdown paths. */
+  async flush(): Promise<void> {
+    for (let tail: Promise<void> | undefined; tail !== this.tail;) { tail = this.tail; await tail; }
   }
   setKeysForSync(_keys: readonly string[]): void { /* Desktop state is local-only. */ }
 }

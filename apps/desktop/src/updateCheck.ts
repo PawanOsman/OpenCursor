@@ -43,9 +43,21 @@ export function compareVersions(a: string, b: string): number {
   return x.pre < y.pre ? -1 : 1;
 }
 
-function releaseUrl(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 600 || !value.startsWith(RELEASES_PREFIX)) return undefined;
-  try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? url.href : undefined; } catch { return undefined; }
+const RELEASES = new URL(RELEASES_PREFIX);
+
+/**
+ * The link as the browser will open it, or undefined unless it points into this repository's releases. The text is parsed first and
+ * the parsed address is what gets checked: a prefix test on the raw text would let `releases/../../../other/repo` through, because
+ * the browser resolves the `..` segments afterwards.
+ */
+export function releaseUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 600) return undefined;
+  let url: URL;
+  try { url = new URL(value); } catch { return undefined; }
+  if (url.origin !== RELEASES.origin || url.username || url.password) return undefined;
+  // `pathname` is already normalised (`..`, `.` and their %2e spellings are resolved). An encoded separator is never part of a release link.
+  if (!url.pathname.startsWith(RELEASES.pathname) || /%2f|%5c|\\/i.test(url.pathname)) return undefined;
+  return url.href;
 }
 
 function parseDownload(value: unknown): UpdateDownload | undefined {

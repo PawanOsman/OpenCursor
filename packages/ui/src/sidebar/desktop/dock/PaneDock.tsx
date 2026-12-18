@@ -27,9 +27,10 @@ const ZERO: Size = { w: 0, h: 0 };
 const sameSize = (a: Size, b: Size) => a.w === b.w && a.h === b.h;
 const pct = (fraction: number) => `${(fraction * 100).toFixed(4)}%`;
 
-export function PaneDock(props: PaneDockProps) {
+// Memoised: the window frame renders on every streamed frame of the chat, and this part does not depend on the transcript.
+export const PaneDock = React.memo(function PaneDock(props: PaneDockProps) {
   return props.controller.state.open.length === 0 ? null : <OpenDock {...props} />;
-}
+});
 
 interface PaneHandlers { onExpand(): void; onClose(): void; onOpenPane(id: PaneId, arg?: PaneOpenArg): void }
 

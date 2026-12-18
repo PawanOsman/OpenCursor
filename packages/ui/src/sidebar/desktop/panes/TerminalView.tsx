@@ -11,14 +11,17 @@
 // renderer half of the protocol: input -> terminal.write, terminal.onData ->
 // term.write (+ batched acks for flow control), fit -> terminal.resize.
 // Disposing the view never kills the shell; the pane decides that.
+// xterm.js itself is not part of the page's start-up script: it arrives through xtermLoader.ts the first time a view mounts.
+// Only types may be imported from "@xterm/*" here.
 import * as React from "react";
-import { Terminal, type ITheme } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import { DESKTOP_LIMITS, getDesktopApi } from "../../../shared/desktopApi";
+import type { ITheme, Terminal } from "@xterm/xterm";
+import { DESKTOP_LIMITS, errorText, getDesktopApi } from "../../../shared/desktopApi";
+import { Icon } from "../../../shared/icons";
 import { DkMenu, type DkMenuItem } from "../Menu";
 import { isDockShortcut } from "../dock/shortcuts";
 import { insertComposerText } from "../sessionContext";
 import { AckBatcher, chunkInput, exitMessage, type TerminalSettings, type TerminalTab } from "./terminalModel";
+import { loadedXterm, loadXterm, type XtermModule } from "./xtermLoader";
 
 export interface TerminalViewHandle {
   focus(): void;
@@ -114,16 +117,52 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
   callbacks.current = { onRestart, onCloseTab };
   const [menu, setMenu] = React.useState<{ x: number; y: number; hasSelection: boolean } | null>(null);
   const menuAnchor = React.useRef<HTMLSpanElement>(null);
+  // xterm.js: present at once when another view already loaded it, otherwise fetched below.
+  const [lib, setLib] = React.useState<XtermModule | null>(() => loadedXterm() ?? null);
+  const [loadFailure, setLoadFailure] = React.useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = React.useState(0);
+  /** Output that arrived before the terminal existed, and where output goes once it does. */
+  const stream = React.useRef<{ queued: string[]; sink: ((data: string) => void) | null }>({ queued: [], sink: null });
 
-  // Create xterm once per PTY id and wire it up.
+  React.useEffect(() => {
+    if (lib) return;
+    let live = true;
+    loadXterm().then(
+      module => { if (live) { setLoadFailure(null); setLib(module); } },
+      error => { if (live) setLoadFailure(errorText(error)); },
+    );
+    return () => { live = false; };
+  }, [lib, loadAttempt]);
+
+  // Listen to the PTY from the first render on: what the shell prints while xterm.js is still loading is kept and written
+  // once the terminal exists. (Declared before the effect below, so it subscribes first and unsubscribes first.)
+  React.useEffect(() => {
+    const pty = getDesktopApi()?.terminal;
+    if (!pty) return;
+    const state: { queued: string[]; sink: ((data: string) => void) | null } = { queued: [], sink: null };
+    stream.current = state;
+    const off = pty.onData(event => {
+      if (event.id !== id) return;
+      if (state.sink) state.sink(event.data); else state.queued.push(event.data);
+    });
+    return () => {
+      off();
+      // Output that never reached a terminal must still be acknowledged, or the pty would stay paused for the next pane.
+      const unseen = state.queued.reduce((total, chunk) => total + chunk.length, 0);
+      state.queued.length = 0;
+      if (unseen > 0) pty.ack(id, unseen);
+    };
+  }, [id]);
+
+  // Create xterm once per PTY id (as soon as xterm.js is here) and wire it up.
   React.useEffect(() => {
     const api = getDesktopApi();
     const element = host.current;
-    if (!api || !element) return;
+    if (!api || !element || !lib) return;
     const pty = api.terminal;
 
     const initial = settingsRef.current;
-    const term = new Terminal({
+    const term = new lib.Terminal({
       fontFamily: readFontFamily(element),
       fontSize: 13,
       cursorBlink: initial.cursorBlink,
@@ -133,7 +172,7 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
       theme: readTerminalTheme(element),
       windowsPty: isWindows() ? { backend: "conpty" } : undefined,
     });
-    const fit = new FitAddon();
+    const fit = new lib.FitAddon();
     term.loadAddon(fit);
     term.open(element);
     termRef.current = term;
@@ -170,11 +209,11 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
     };
     let ready = !tab.replay;
     const queued: string[] = [];
-    const offData = pty.onData(event => {
-      if (event.id !== id) return;
-      if (ready) write(event.data); else queued.push(event.data);
-    });
+    const early = stream.current;
+    early.sink = data => { if (ready) write(data); else queued.push(data); };
     if (tab.replay) {
+      // Produced before the snapshot that attach() returns below, so the replay already contains it.
+      early.queued.length = 0;
       const open = () => { ready = true; for (const chunk of queued.splice(0)) write(chunk); };
       pty.attach({ id, cols: term.cols, rows: term.rows }).then(({ buffer }) => {
         if (disposed) return;
@@ -183,6 +222,8 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
         if (buffer) term.write(buffer);
         open();
       }, () => { if (!disposed) open(); });
+    } else {
+      for (const chunk of early.queued.splice(0)) write(chunk);
     }
 
     // ---- input
@@ -248,7 +289,7 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
       if (themeFrame) cancelAnimationFrame(themeFrame);
       observer.disconnect(); mutations.disconnect();
       scheme?.removeEventListener?.("change", retheme);
-      offData(); input.dispose(); selection.dispose();
+      early.sink = null; input.dispose(); selection.dispose();
       // Output xterm never got to parse must still be acknowledged, or the pty would stay paused for the next pane.
       const outstanding = received - acknowledged;
       if (outstanding > 0) pty.ack(id, outstanding);
@@ -258,7 +299,7 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
     };
   // The terminal is created once per PTY; settings are applied by the effect below.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, lib]);
 
   React.useEffect(() => {
     const term = termRef.current;
@@ -266,14 +307,14 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
     term.options.cursorBlink = settings.cursorBlink;
     term.options.cursorStyle = settings.cursorStyle;
     term.options.scrollback = settings.scrollback;
-  }, [settings.cursorBlink, settings.cursorStyle, settings.scrollback]);
+  }, [settings.cursorBlink, settings.cursorStyle, settings.scrollback, lib]);
 
   // Showing the tab/pane again: re-measure (it was display:none, so sizes were 0) and give it the keyboard.
   React.useEffect(() => {
     if (!active || !visible) return;
     const frame = requestAnimationFrame(() => { fitNow.current(); termRef.current?.focus(); });
     return () => cancelAnimationFrame(frame);
-  }, [active, visible]);
+  }, [active, visible, lib]);
 
   const onContextMenu = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -296,7 +337,21 @@ export function TerminalView({ tab, active, visible, settings, register, onResta
 
   return (
     <div className="dk-term-view" data-active={active || undefined} style={active ? undefined : { display: "none" }} onContextMenu={onContextMenu}>
-      <div className="dk-term-host" ref={host} />
+      <div className="dk-term-host" ref={host} style={lib ? undefined : { display: "none" }} />
+      {!lib && !loadFailure && (
+        <div className="dk-term-state" role="status" data-term-load="pending">
+          <span className="status-spinner" aria-hidden="true" />
+          <span>Starting terminal…</span>
+        </div>
+      )}
+      {!lib && loadFailure && (
+        <div className="dk-term-state" role="alert" data-term-load="failed">
+          <Icon name="shieldWarning" size={18} />
+          <span>The terminal could not be loaded.</span>
+          <span className="dk-muted">{loadFailure}</span>
+          <button type="button" className="btn-ghost" onClick={() => { setLoadFailure(null); setLoadAttempt(attempt => attempt + 1); }}>Try again</button>
+        </div>
+      )}
       {!tab.alive && (
         <div className="dk-term-exit" role="status">
           <span className="dk-term-exit-text">{exitMessage(tab.exitCode)}</span>

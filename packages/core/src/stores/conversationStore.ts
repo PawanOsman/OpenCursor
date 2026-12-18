@@ -12,13 +12,15 @@ import * as fs from "node:fs/promises";
 import * as syncFs from "node:fs";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { atomicWrite } from "./durableFiles";
 import { logError } from "../logging";
 import type { Step } from "../agent/types";
 import type { Turn } from "../shared/turns";
 import type { ContextState } from "../agent/contextState";
 import { detachedSubagents, forceSettleOpenWork, stripShotsForStorage, turnsToTranscript } from "../shared/turns";
-import { BodyJson, sameContextState, snapshotContextState } from "./bodyJson";
+import { sameContextState, snapshotContextState, storedContextState } from "./bodyJson";
+import { pruneStaleImagesForStorage } from "../agent/imageRetention";
+import { journalFile, readTranscript, readTranscriptSync, removeTranscript, TranscriptWriter, type LoadedTranscript } from "./transcriptFile";
+export { BODY_VERSION, migrateBody } from "./transcriptFile";
 import { IsolatedCopies, turnCopies } from "./isolate";
 import type { ChatWorkspaceState, ConversationGoal, QueuedMessage, ReviewTarget } from "../shared/chatSession";
 import { normalizeSessionComposer, type SessionComposerState } from "../shared/sessionSettings";
@@ -114,23 +116,8 @@ const UI_WRITE_DELAY_MS = CHAT_UI_WRITE_DELAY_MS;
 /** Transcript bodies kept in memory once their file is current (LRU beyond this). */
 const MAX_LOADED_BODIES = 8;
 const BODY_PREFIX = "body:";
-/** Transcript file format version. Older files are migrated on load; newer ones are refused, never overwritten. */
-export const BODY_VERSION = 1;
 /** Metadata is rewritten at least this often while only transcripts change (it carries updatedAt). */
 const METADATA_REFRESH_MS = 30_000;
-/** One step per source version: migrations[n] upgrades a version-n body to n+1. */
-const BODY_MIGRATIONS: Record<number, (body: Record<string, unknown>) => Record<string, unknown>> = {};
-
-export function migrateBody(body: Record<string, unknown>): Record<string, unknown> {
-  const raw = body.version;
-  let version = typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? raw : 1;
-  if (version > BODY_VERSION) {
-    throw Object.assign(new Error(`This conversation was saved by a newer OpenCursor (transcript format v${version}); update the extension to open it. The file was left untouched.`), { code: "EBODYNEWER" });
-  }
-  let current = body;
-  while (version < BODY_VERSION) { current = BODY_MIGRATIONS[version]?.(current) ?? current; version++; }
-  return current;
-}
 
 type ConversationMetadata = Omit<Conversation, "steps" | "turns" | "contextState" | "runEvents">;
 type Snapshot = unknown | (() => unknown);
@@ -157,8 +144,10 @@ type StoreState = {
   uiWaiters: { resolve: () => void; reject: (error: unknown) => void }[];
   /** Metadata change listeners; shared by every store object over the same state. */
   listeners: Set<() => void>;
-  /** Incremental transcript serializers of the loaded conversations (see bodyJson.ts). */
-  bodies: Map<string, BodyJson>;
+  /** Transcript file writers of the loaded conversations: each knows what its files hold and appends what changed (see transcriptFile.ts). */
+  writers: Map<string, TranscriptWriter>;
+  /** Counts transcripts released from memory, so an asynchronous read can tell that what it read may be outdated. */
+  unloads: number;
   /** Private copies of what callers handed over, per conversation (see isolate.ts). */
   copies: Map<string, { turns: IsolatedCopies<Turn>; steps: IsolatedCopies<Step>; runEvents: IsolatedCopies<object> }>;
   /** Run events appended in memory whose transcript file has not been rewritten yet (they are in the run journal already). */
@@ -216,7 +205,7 @@ export class ConversationStore {
       pendingWrites: new Map(), ready: Promise.resolve(), latestWrites: new Map(), directory,
       dirty: new Set(), metaStale: false, metaWrittenAt: 0,
       unloaded: new Set(), inline: new Set(), openRuns: new Set(), recent: new Map(), tick: 0, uiWaiters: [], listeners: new Set(),
-      bodies: new Map(), copies: new Map(), lazy: new Set(),
+      writers: new Map(), unloads: 0, copies: new Map(), lazy: new Set(),
     };
     this.cache.conversations = structuredClone(current ?? old ?? []).map((stored) => this.adopt(stored));
     sharedStates.set(context.workspaceState, this.cache);
@@ -312,15 +301,17 @@ export class ConversationStore {
     const directory = this.cache.directory!;
     const file = this.bodyFile(id);
     const conversation = this.cache.conversations.find((c) => c.id === id);
-    if (!conversation) { this.cache.dirty.delete(id); await fs.rm(file, { force: true }); return; }
+    if (!conversation) { this.cache.dirty.delete(id); this.cache.writers.delete(id); await removeTranscript(file); return; }
     if (this.cache.unloaded.has(id)) return;
-    // Serialized once, and only what changed: unchanged steps/checkpoint/run events reuse their earlier text (bodyJson.ts).
-    let bodies = this.cache.bodies.get(id);
-    if (!bodies) this.cache.bodies.set(id, bodies = new BodyJson());
-    const json = bodies.render(BODY_VERSION, id, { turns: stripShotsForStorage(conversation.turns), steps: conversation.steps, contextState: conversation.contextState, runEvents: conversation.runEvents });
+    // Only what changed since the last save is serialized and appended to the transcript's journal; a writer that does not
+    // know what the files hold (a new, forked or migrated conversation, or a failed save) writes the whole transcript (transcriptFile.ts).
+    let writer = this.cache.writers.get(id);
+    if (!writer) this.cache.writers.set(id, writer = new TranscriptWriter(file, id));
+    // The stored form, taken now: the write below runs while the conversation keeps changing.
+    const parts = { turns: stripShotsForStorage(conversation.turns), steps: pruneStaleImagesForStorage(conversation.steps), contextState: storedContextState(conversation.contextState), runEvents: conversation.runEvents };
     try {
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-      await atomicWrite(file, json);
+      await writer.save(parts);
     } catch (error) {
       if (!this.cache.inline.has(id) && this.cache.conversations.some((c) => c.id === id)) {
         this.cache.inline.add(id);
@@ -344,7 +335,7 @@ export class ConversationStore {
   }
 
   /** Read a file-backed transcript into memory (synchronously; first access only). */
-  private load(id: string, raw?: string): Conversation | undefined {
+  private load(id: string, read?: LoadedTranscript): Conversation | undefined {
     const index = this.cache.conversations.findIndex((c) => c.id === id);
     if (index < 0) return undefined;
     this.cache.recent.set(id, ++this.cache.tick);
@@ -353,15 +344,24 @@ export class ConversationStore {
     const file = this.bodyFile(id);
     let body: Partial<Conversation> = {};
     try {
-      body = JSON.parse(raw ?? syncFs.readFileSync(file, "utf8"));
-      // A newer format must be refused (not read as empty and then overwritten).
-      if (body && typeof body === "object") body = migrateBody(body as Record<string, unknown>) as Partial<Conversation>;
+      // The base file with its journal applied. A newer format is refused (not read as empty and then overwritten).
+      read ??= readTranscriptSync(file);
+      body = read.body as Partial<Conversation>;
+      if (read.tail !== "clean") {
+        // Part of the journal was not applied: the transcript is the last save before it. An interrupted append ("torn") is
+        // dropped by the next save; anything else is kept beside the transcript, because that save writes the files anew.
+        if (read.tail === "damaged") { try { syncFs.copyFileSync(journalFile(file), `${journalFile(file)}.corrupt-${Date.now()}`); } catch { /* best effort */ } }
+        logError("conversation.load", new Error(`The transcript journal has a ${read.tail} part; loaded the last complete save before it (${read.journalRecords} journal entries applied).`), { conversationId: id });
+      }
     } catch (error) {
+      read = undefined;
       const code = (error as NodeJS.ErrnoException).code;
       if (code && code !== "ENOENT") throw error;
       if (!code) {
-        // Corrupt JSON: preserve it for recovery rather than overwriting it later.
-        try { syncFs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch { /* best effort */ }
+        // Corrupt JSON: preserve it (and the journal that belongs to it) for recovery rather than overwriting it later.
+        const stamp = Date.now();
+        try { syncFs.renameSync(file, `${file}.corrupt-${stamp}`); } catch { /* best effort */ }
+        try { syncFs.renameSync(journalFile(file), `${journalFile(file)}.corrupt-${stamp}`); } catch { /* best effort: usually there is none */ }
         logError("conversation.load", error, { conversationId: id });
       }
     }
@@ -376,17 +376,25 @@ export class ConversationStore {
     this.cache.conversations = list;
     this.cache.unloaded.delete(id);
     this.cache.openRuns.delete(id);
+    // Later saves append to the files that were just read, when they are in a state that allows it.
+    this.cache.writers.delete(id);
+    if (read?.disk) {
+      const writer = new TranscriptWriter(file, id);
+      writer.adopt({ turns: loaded.turns, steps: loaded.steps, contextState: loaded.contextState, runEvents: loaded.runEvents }, read.disk);
+      this.cache.writers.set(id, writer);
+    }
     return loaded;
   }
 
   /** Read a file-backed transcript without blocking the host (callers that already await). A later synchronous load finds it in memory. */
   async preload(id: string): Promise<void> {
     if (!this.cache.unloaded.has(id)) return;
-    let raw: string;
-    try { raw = await fs.readFile(this.bodyFile(id), "utf8"); } catch { return; /* the synchronous path reports missing or unreadable files */ }
-    // The synchronous path may have run while the file was being read.
-    if (!this.cache.unloaded.has(id)) return;
-    try { this.load(id, raw); } catch { /* a newer format is refused again, with its error, by the first real access */ }
+    const unloads = this.cache.unloads;
+    let read: LoadedTranscript;
+    try { read = await readTranscript(this.bodyFile(id)); } catch { return; /* the synchronous path reports missing, unreadable, corrupt and newer files */ }
+    // The synchronous path may have run while the files were being read (and the transcript may even have been saved and released again).
+    if (!this.cache.unloaded.has(id) || this.cache.unloads !== unloads) return;
+    try { this.load(id, read); } catch { /* reported by the first real access */ }
   }
 
   /** Whether the transcript must still be read from its file. */
@@ -407,9 +415,10 @@ export class ConversationStore {
       const index = list.indexOf(conversation);
       if (hasOpenRun(conversation.turns)) this.cache.openRuns.add(conversation.id);
       list[index] = withoutBody(conversation);
-      this.cache.bodies.delete(conversation.id);
+      this.cache.writers.delete(conversation.id);
       this.cache.copies.delete(conversation.id);
       this.cache.unloaded.add(conversation.id);
+      this.cache.unloads++;
       this.cache.recent.delete(conversation.id);
     }
     if (list) this.cache.conversations = list;
@@ -626,7 +635,7 @@ export class ConversationStore {
   async delete(id: string): Promise<void> {
     const list = this.cache.conversations.filter((c) => c.id !== id);
     this.cache.unloaded.delete(id); this.cache.inline.delete(id); this.cache.openRuns.delete(id); this.cache.recent.delete(id);
-    this.cache.bodies.delete(id); this.cache.copies.delete(id); this.cache.lazy.delete(id);
+    this.cache.writers.delete(id); this.cache.copies.delete(id); this.cache.lazy.delete(id);
     // writeBody removes the transcript file of a conversation that no longer exists.
     await this.persist(list, [id]);
     if (this.getActiveId() === id) {

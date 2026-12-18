@@ -14,13 +14,18 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-export const DEFAULT_SERVER_HOST = "0.0.0.0";
+/**
+ * This computer only. Server mode speaks plain HTTP, so listening on the network sends the access token and the session cookie in clear
+ * text: that is the operator's decision (`--host 0.0.0.0`, OPENCURSOR_SERVER_HOST or "host" in the file), never the default. A tunnel or a
+ * reverse proxy on the same machine reaches the server on this address.
+ */
+export const DEFAULT_SERVER_HOST = "127.0.0.1";
 export const DEFAULT_SERVER_PORT = 4317;
 /** A fixed access token (the installer makes 12 letters and digits). Sign-in attempts are throttled per address, so a short one is workable; the generated one is 43 characters. */
 export const MIN_TOKEN_LENGTH = 8;
 
 export interface ServerConfig {
-  /** Address the web server listens on. 0.0.0.0 = every network interface. */
+  /** Address the web server listens on. Default 127.0.0.1 (this computer only); 0.0.0.0 = every network interface, when asked for. */
   host: string;
   port: number;
   /** Also open a Cloudflare quick tunnel (needs cloudflared). */
@@ -32,6 +37,11 @@ export interface ServerConfig {
   workspace?: string;
   /** Where the app keeps its data (default: the usual per-user data folder). */
   dataDir?: string;
+  /**
+   * A reverse proxy on this machine (nginx, Caddy) stands in front of the server: believe the address it adds to X-Forwarded-For, so
+   * sign-in attempts are counted per visitor and not all under 127.0.0.1. Off unless asked for; only connections from loopback are believed.
+   */
+  trustProxy?: boolean;
 }
 
 export interface ServerConfigInput {
@@ -72,6 +82,12 @@ const text = (value: unknown): string | undefined => typeof value === "string" &
 export function configFilePath(input: ServerConfigInput): { file: string; explicit: boolean } {
   const given = text(flag(input.argv, "config")) ?? text(input.env.OPENCURSOR_SERVER_CONFIG);
   return given ? { file: path.resolve(given), explicit: true } : { file: defaultConfigFile(input.home), explicit: false };
+}
+
+/** True when only this computer can reach the address. */
+export function isLoopbackHost(host: string): boolean {
+  const value = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return value === "localhost" || value === "::1" || /^127(?:\.\d{1,3}){3}$/.test(value) || /^::ffff:127(?:\.\d{1,3}){3}$/.test(value);
 }
 
 /** A host is an IP address or a name; anything with a slash, space or scheme is a mistake worth stopping on. */
@@ -120,12 +136,15 @@ export function loadServerConfig(input: ServerConfigInput): ServerConfig {
   const cloudflaredPath = pick(text(flag(argv, "cloudflared")), text(env.OPENCURSOR_CLOUDFLARED_PATH), text(fromFile.cloudflaredPath));
   const workspace = pick(text(flag(argv, "workspace")), text(env.OPENCURSOR_SERVER_WORKSPACE), text(fromFile.workspace));
   const dataDir = pick(text(env.OPENCURSOR_DATA_DIR), text(fromFile.dataDir));
+  const proxyFlag = argv.includes("--trust-proxy") ? true : argv.includes("--no-trust-proxy") ? false : undefined;
+  const trustProxy = pick(proxyFlag, bool(env.OPENCURSOR_SERVER_TRUST_PROXY), bool(fromFile.trustProxy)) ?? false;
   return {
     host, port, tunnel,
     ...(cloudflaredPath ? { cloudflaredPath } : {}),
     ...(token ? { token } : {}),
     ...(workspace ? { workspace } : {}),
     ...(dataDir ? { dataDir } : {}),
+    ...(trustProxy ? { trustProxy } : {}),
   };
 }
 

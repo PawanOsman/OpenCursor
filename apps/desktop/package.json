@@ -63,11 +63,12 @@
     },
     "files": [
       "dist/**",
+      "!dist/native/**",
       "package.json"
     ],
     "electronFuses": {
-      "runAsNode": true,
-      "enableNodeOptionsEnvironmentVariable": true,
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,
       "enableEmbeddedAsarIntegrityValidation": true,
       "onlyLoadAppFromAsar": true
@@ -82,6 +83,15 @@
         }
       ],
       "requestedExecutionLevel": "asInvoker",
+      "extraResources": [
+        {
+          "from": "dist/native",
+          "to": "askpass",
+          "filter": [
+            "oc-askpass.exe"
+          ]
+        }
+      ],
       "icon": "../vscode/media/icon.png",
       "signtoolOptions": {
         "sign": "./scripts/esigner-sign.cjs",

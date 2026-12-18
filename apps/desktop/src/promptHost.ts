@@ -42,8 +42,12 @@ export interface PromptHost {
   prompt(request: HostQuestion, options?: PromptOptions): Promise<HostAnswer>;
   /** The window's prompt host mounted (or remounted after a reload): it lost its queue, so resend what is pending. */
   ready(): void;
-  /** An answer from the window. Unknown ids and answers that do not fit the question are treated as a dismissal. */
-  receive(id: unknown, value: unknown): void;
+  /**
+   * An answer from the window. Unknown ids and answers that do not fit the question are treated as a dismissal. `remote`: the answer came
+   * from a signed-in browser, not the desktop window; a question asked with `mainWindow` (a program launch or trust decision the Settings
+   * page may not answer for itself) is then dismissed instead of answered, the same rule the Settings dialog applies to its own prompts.
+   */
+  receive(id: unknown, value: unknown, remote?: boolean): void;
   /** Dismisses one question, or all of them. */
   cancel(id?: string): void;
   /** The window is reloading: its prompt host is gone until it announces itself again. Questions stay queued. */
@@ -54,7 +58,7 @@ export interface PromptHost {
 export function createPromptHost(options: PromptHostOptions): PromptHost {
   let counter = 0;
   let isReady = false;
-  const pending = new Map<string, { question: HostQuestion; priority: boolean; resolve(answer: HostAnswer): void }>();
+  const pending = new Map<string, { question: HostQuestion; priority: boolean; secure: boolean; resolve(answer: HostAnswer): void }>();
   const post = (id: string, question: HostQuestion, priority: boolean) => { try { options.send(PROMPT_CHANNELS.question, { id, ...question, ...(priority ? { priority: true } : {}) }); } catch (error) { console.error("Could not send a prompt to the window", error); } };
   const api: PromptHost = {
     canPrompt: () => options.available(),
@@ -68,7 +72,7 @@ export function createPromptHost(options: PromptHostOptions): PromptHost {
       const id = `m${++counter}`;
       const question = sanitizeQuestion(request);
       return new Promise<HostAnswer>(resolve => {
-        pending.set(id, { question, priority, resolve });
+        pending.set(id, { question, priority, secure: promptOptions.mainWindow === true, resolve });
         promptOptions.signal?.addEventListener("abort", () => api.cancel(id), { once: true });
         if (isReady) post(id, question, priority);
       });
@@ -77,10 +81,11 @@ export function createPromptHost(options: PromptHostOptions): PromptHost {
       isReady = true;
       for (const [id, item] of pending) post(id, item.question, item.priority);
     },
-    receive(id, value) {
+    receive(id, value, remote = false) {
       const waiting = typeof id === "string" ? pending.get(id) : undefined;
       if (!waiting || typeof id !== "string") return;
       pending.delete(id);
+      if (remote && waiting.secure) { console.warn("Dismissed a security prompt answered from a remote browser"); waiting.resolve(undefined); return; }
       waiting.resolve(checkAnswer(waiting.question, value));
     },
     cancel(id) {

@@ -8,8 +8,10 @@
  */
 
 /* Inter (UI text) and Space Grotesk (headings), SIL Open Font License 1.1, from @fontsource-variable.
-   Latin and Latin Extended only; other scripts fall back to the system font. Bundled as data URLs so
-   neither host needs a font file route. */
+   Latin and Latin Extended only; other scripts fall back to the system font. Each build decides how the files
+   travel: the desktop page emits them as .woff2 files beside its stylesheet (the stylesheet blocks the first
+   paint, the fonts must not, hence font-display: swap); the VS Code webviews and the settings page inline them
+   as data URLs because those hosts serve a fixed set of files. */
 @font-face {
   font-family: "OC Inter";
   font-style: normal;

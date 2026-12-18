@@ -10,7 +10,8 @@
 import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import type { Step } from "./types";
-import { MAX_TOOL_IMAGES, pruneStaleImagesForStorage, staleToolImages } from "./imageRetention";
+import { MAX_TOOL_IMAGES, dropStaleImages, pruneStaleImagesForStorage, staleToolImages } from "./imageRetention";
+import { buildMessages } from "./messages";
 import { restoreContext, saveContext, type ContextState } from "./contextState";
 import { ContextArchive } from "./contextArchive";
 import { stripShotsForStorage, turnsForStorage, STORED_RESULT_LIMIT, type Turn } from "../shared/turns";
@@ -97,4 +98,58 @@ it("clips only very long stored tool output in the UI copy and keeps diffs, iden
   expect(turnsForStorage(turns)[1]).toBe(stored[1]);
   // The shots-only form leaves output alone
   expect(((stripShotsForStorage(turns)[1]) as any).blocks[0].result).toBe(long);
+});
+
+it("drops stale images from a list held in memory by replacing steps, and sends the model the same messages", () => {
+  const steps = history(MAX_TOOL_IMAGES + 5);
+  const original = steps.slice();
+  const frozen = JSON.stringify(original);
+  const wireBefore = JSON.stringify(buildMessages("system", steps));
+  const storedBefore = pruneStaleImagesForStorage(steps);
+  const stale = staleToolImages(steps);
+
+  expect(dropStaleImages(steps)).toBe(5);
+  // The list now holds exactly the steps the saved file holds, the very same objects
+  expect(steps).toHaveLength(original.length);
+  for (let i = 0; i < steps.length; i++) expect(steps[i]).toBe(storedBefore[i]);
+  for (const i of stale) {
+    expect(steps[i]).not.toBe(original[i]);
+    expect(steps[i]).toMatchObject({ kind: "tool-result", callId: (original[i] as { callId: string }).callId, status: "completed" });
+    expect((steps[i] as { image?: unknown }).image).toBeUndefined();
+    expect((steps[i] as { output: string }).output).toMatch(/^out \d+\n\[earlier (screenshot|image) omitted\]$/);
+  }
+  // No step object was edited: the ones another list may still hold are as they were
+  expect(JSON.stringify(original)).toBe(frozen);
+  expect(steps.filter((step) => step.kind === "tool-result" && step.image)).toHaveLength(MAX_TOOL_IMAGES);
+  // The request is byte-identical, the saved form is unchanged, and a second pass has nothing to do
+  expect(JSON.stringify(buildMessages("system", steps))).toBe(wireBefore);
+  expect(pruneStaleImagesForStorage(steps)).toBe(steps);
+  expect(dropStaleImages(steps)).toBe(0);
+  expect(staleToolImages(steps).size).toBe(0);
+});
+
+it("keeps the note single and the request identical as more images arrive after a drop", () => {
+  const pruned = history(MAX_TOOL_IMAGES + 2);
+  const untouched = pruned.slice();
+  dropStaleImages(pruned);
+  for (let i = MAX_TOOL_IMAGES + 2; i < MAX_TOOL_IMAGES + 6; i++) {
+    for (const list of [pruned, untouched]) list.push(call(i, "Computer"), result(i, "Computer", true));
+    expect(JSON.stringify(buildMessages("system", pruned))).toBe(JSON.stringify(buildMessages("system", untouched)));
+    dropStaleImages(pruned);
+  }
+  expect(JSON.stringify(pruned)).not.toContain("omitted]\\n[earlier");
+  expect(JSON.stringify(pruneStaleImagesForStorage(untouched))).toBe(JSON.stringify(pruned));
+});
+
+it("waits for a batch of stale images when asked to, and a checkpoint saved before the drop still matches", () => {
+  const steps = history(MAX_TOOL_IMAGES + 3);
+  const state: ContextState = {};
+  saveContext(steps, [{ kind: "user", text: "summary" }], state);
+  expect(dropStaleImages(steps, 4)).toBe(0);
+  expect(steps.filter((step) => step.kind === "tool-result" && step.image)).toHaveLength(MAX_TOOL_IMAGES + 3);
+  steps.push(call(99, "Computer"), result(99, "Computer", true));
+  expect(dropStaleImages(steps, 4)).toBe(4);
+  expect(steps.filter((step) => step.kind === "tool-result" && step.image)).toHaveLength(MAX_TOOL_IMAGES);
+  restoreContext(steps.slice(0, -2), state);
+  expect(state.checkpoint).toBeDefined();
 });

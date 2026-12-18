@@ -53,5 +53,5 @@ export interface FolderSwitchOptions {
  */
 export function useFolderSwitch(onChooseFolder: (path?: string) => void, options: FolderSwitchOptions = {}): { request(path: string): void; requestClose(): void; dialog: React.ReactNode } {
   const { onCloseFolder } = options;
-  return { request: (path: string) => onChooseFolder(path), requestClose: () => { onCloseFolder?.(); }, dialog: null };
+  return React.useMemo(() => ({ request: (path: string) => onChooseFolder(path), requestClose: () => { onCloseFolder?.(); }, dialog: null }), [onChooseFolder, onCloseFolder]);
 }

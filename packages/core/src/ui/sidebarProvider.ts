@@ -15,7 +15,7 @@ import { wrapNotification } from "../agent/notificationText";
 import type { DetachedAgent, DetachHost, RunNotification } from "../agent/loopTypes";
 import type { ContextState } from "../agent/contextState";
 import type { Collaborator } from "../agent/collaborationState";
-import { bgShells, detachedShells, killShellProcess, liveShellIds, onDetachedShellChange, onShellActivity, renderShell, stopDetachedShells, type BgShell } from "../agent/tools/shared";
+import { bgShells, detachedShells, killShellProcess, liveShellIds, onDetachedShellChange, onShellActivity, renderShell, shellSessionCwds, stopDetachedShells, type BgShell } from "../agent/tools/shared";
 import { NO_FOLDER_INSTRUCTIONS, withNoFolderTools } from "../agent/noFolder";
 import { AgentEvent, Mode, Attachment } from "../agent/types";
 import { generateTitle, pickModel } from "../agent/provider";
@@ -1962,6 +1962,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   /** Save both representations together so a reload can resume the visible work. */
   private _persistTurnsNow(convId: string, session: RunSession) {
+    if (session.released) return;
     if (session.persistTimer) { clearTimeout(session.persistTimer); session.persistTimer = undefined; }
     const started = Date.now();
     void this._store.update(convId, { turns: turnsForStorage(session.turns), steps: session.history, contextState: session.contextState })
@@ -1972,7 +1973,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   /** Throttle persistence of live turns (~1/sec) during a run. */
   private _schedulePersistTurns(convId: string, session: RunSession) {
-    if (session.persistTimer) return;
+    if (session.persistTimer || session.released) return;
     session.persistTimer = setTimeout(() => {
       session.persistTimer = undefined;
       this._persistTurnsNow(convId, session);
@@ -2245,8 +2246,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       const resolve = session.pendingQuestions.get(callId);
       if (!resolve) continue;
       session.pendingQuestions.delete(callId);
-      session.turns = setQuestionAnswers(session.turns, callId, answers);
-      this._persistTurnsNow(convId, session);
+      const live = this._sessions.get(convId);
+      if (live === session) {
+        session.turns = setQuestionAnswers(session.turns, callId, answers);
+        this._persistTurnsNow(convId, session);
+      } else if (live) {
+        // Asked by a subagent that outlived its run: the transcript belongs to the run working now, not to the ended one
+        // (saving the ended run's copy would put an old transcript over the current one).
+        live.turns = setQuestionAnswers(live.turns, callId, answers);
+        this._schedulePersistTurns(convId, live);
+      } else {
+        const stored = this._store.peek(convId);
+        if (stored) void this._store.update(convId, { turns: setQuestionAnswers(stored.turns, callId, answers) }).catch((error) => logError("conversation.persist", error, { conversationId: convId }));
+      }
       this._view?.webview.postMessage({ type: "questionAnswered", convId, callId, answers });
       resolve(answers);
       return;
@@ -2286,12 +2298,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const policy = this._approvalPolicy(convId);
     const applicable = actionTypesForCall(toolName, input, getWorkspaceRoot());
     const permissive = Object.fromEntries(Object.keys(DEFAULT_APPROVAL).map((key) => [key, { mode: "allow", allowlist: [], denylist: [] }])) as unknown as ApprovalPolicy;
-    const type = applicable.find((key) => evaluateApproval({ ...permissive, [key]: policy[key] }, toolName, input, getWorkspaceRoot()) === "ask")
+    // Where this conversation's shell sessions are after their `cd`s: review mode judges a Shell command from there.
+    const where = { shellCwds: shellSessionCwds(convId) };
+    const type = applicable.find((key) => evaluateApproval({ ...permissive, [key]: policy[key] }, toolName, input, getWorkspaceRoot(), where) === "ask")
       ?? actionTypeForCall(toolName, input, getWorkspaceRoot())!;
     if (decision === "deny") {
       // Report the chained command that actually tripped the rule, not the first
       // one on the line (`git add -A; git commit` must name `git commit`).
-      const blocked = deniedSubject(this._approvalPolicy(convId), toolName, input, getWorkspaceRoot());
+      const blocked = deniedSubject(this._approvalPolicy(convId), toolName, input, getWorkspaceRoot(), where);
       return type === "shell" ? { approved: false, blockedSubject: blocked || subjectFor(type, toolName, input) || toolName } : false;
     }
 
@@ -2662,7 +2676,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   /** Evaluate the approval policy of a session (global when no session is given) for a tool call. */
   private _evaluatePolicy(toolName: string, input: any, root = getWorkspaceRoot(), convId?: string | null): "allow" | "ask" | "deny" {
-    return evaluateApproval(this._approvalPolicy(convId), toolName, input, root);
+    // The directory each shell session of the conversation remembers (after `cd`): a Shell command is judged from there.
+    return evaluateApproval(this._approvalPolicy(convId), toolName, input, root, { shellCwds: shellSessionCwds(convId) });
   }
 
   /** Handle the webview's decision on a pending approval (optionally updating global policy). */
@@ -3238,7 +3253,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
     if (queueRunStopped()) return "cancelled";
     // The loop appends to its own array; the steps themselves are shared with the store (they are replaced, never edited).
-    const history = storedConversation ? [...storedConversation.steps] : [];
+    let history = storedConversation ? [...storedConversation.steps] : [];
     // Subagents still working from an earlier run keep updating their own state: a later run must share it, not a stored copy.
     const contextState = this._detached.get(convId)?.state ?? snapshotContextState(storedConversation?.contextState) ?? {};
 
@@ -3291,7 +3306,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       const batch = [...uiPending.values()];
       uiPending.clear();
       for (const { event, apply } of batch) {
-        if (apply) {
+        if (apply && !session.released) {
           session.turns = applyEvent(session.turns, event as unknown as SharedAgentEvent);
           this._schedulePersistTurns(convId, session);
         }
@@ -3684,6 +3699,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         }
         session.parked = false;
         session.resolveDone();
+        // A subagent that outlives this run keeps this session reachable (its Stop handles and waiting prompts), and through
+        // the closures above everything the run held. The transcript is saved: from here on it is read from the store, and
+        // this copy is dropped so each ended run does not keep a whole conversation in memory.
+        session.released = true;
+        session.turns = [];
+        session.history = [];
+        history = [];
         // Events that arrived too late for this run start the next one.
         for (const note of session.inbox.splice(0)) void this._notifyConversation(convId, note).catch((error) => logError("background.notify", error, { conversationId: convId }));
         this._noteIdle();

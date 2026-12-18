@@ -20,6 +20,8 @@ import type { ViewRouter } from "./viewRouter";
 export const DEFAULT_PORT = 4317;
 const TOKEN_KEY = "ocursor.remoteAccess.token";
 const MISS_RECHECK_MS = 30_000;
+/** Server mode's sign-in links, in the data folder (mode 0600). */
+export const SIGN_IN_FILE = "server-sign-in.txt";
 
 export interface RemoteAccessConfig {
   enabled: boolean;
@@ -82,6 +84,8 @@ export class RemoteAccess implements RemoteAccessHost {
   private missedAt = 0;
   /** Listen address; unset = this computer only (the desktop app). Server mode sets it. */
   private host: string | undefined;
+  /** Server mode's "trustProxy" setting: a reverse proxy on this machine is in front of the web server. */
+  private trustedProxy = false;
   private readonly file: string;
   private readonly sessionsFile: string;
   /** Serializes start/stop so quick toggles never leave two servers or a stray tunnel. */
@@ -108,8 +112,9 @@ export class RemoteAccess implements RemoteAccessHost {
    * Server mode: no desktop window to switch anything on, so the settings come from the operator (see serverConfig.ts). The web server
    * starts at once on `host` and the tunnel with it when asked. Not saved: the next start reads the same configuration again.
    */
-  async serve(options: { host: string; port: number; tunnel: boolean; cloudflaredPath?: string; token?: string }): Promise<RemoteAccessStatus> {
+  async serve(options: { host: string; port: number; tunnel: boolean; cloudflaredPath?: string; token?: string; trustProxy?: boolean }): Promise<RemoteAccessStatus> {
     this.host = options.host;
+    this.trustedProxy = options.trustProxy === true;
     if (options.token) this.token = options.token;
     this.config = normalizeConfig({ enabled: true, port: options.port, tunnel: options.tunnel, cloudflaredPath: options.cloudflaredPath });
     this.cloudflared = {};
@@ -120,6 +125,22 @@ export class RemoteAccess implements RemoteAccessHost {
 
   /** The access token: the fixed one from the configuration, or the stored (generated) one. */
   async currentToken(): Promise<string> { return this.accessToken(); }
+
+  /**
+   * Server mode: the sign-in links (they hold the access token) go to a file in the data folder that only this user can read, never to
+   * the log. Returns the file's path; an empty list removes the file.
+   */
+  async writeSignInLinks(links: readonly string[]): Promise<string | undefined> {
+    const file = path.join(this.options.storageDir, SIGN_IN_FILE);
+    if (!links.length) { await fs.rm(file, { force: true }); return undefined; }
+    const temp = `${file}.${process.pid}.tmp`;
+    await fs.mkdir(this.options.storageDir, { recursive: true });
+    await fs.writeFile(temp, `${links.join("\n")}\n`, { mode: 0o600 });
+    // The mode above only applies to a new file: make sure of it, then replace the old one in a single step.
+    await fs.chmod(temp, 0o600).catch(() => undefined);
+    await fs.rename(temp, file);
+    return file;
+  }
 
   async dispose(): Promise<void> {
     await this.serialize(async () => {
@@ -210,7 +231,7 @@ export class RemoteAccess implements RemoteAccessHost {
         const token = await this.accessToken();
         this.server = await startWebServer({
           distDir: this.options.distDir, port: this.config.port, ...(this.host ? { host: this.host } : {}), token: () => this.token ?? token,
-          sessions: this.sessions, router: this.options.router, throttle: this.throttle, trustProxy: () => this.tunnel.current().state === "running", log: message => this.log(message),
+          sessions: this.sessions, router: this.options.router, throttle: this.throttle, trustProxy: () => this.tunnel.current().state === "running", trustedProxy: this.trustedProxy, log: message => this.log(message),
         });
         this.log(`OpenCursor web access on ${this.server.url}`);
       } catch (error) {

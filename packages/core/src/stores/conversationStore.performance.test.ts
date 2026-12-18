@@ -9,21 +9,18 @@
 
 import { afterEach, expect, it, vi } from "vitest";
 vi.mock("vscode", () => ({}));
-const writes: { file: string; bytes: number }[] = [];
-vi.mock("./durableFiles", async (original) => {
-  const real = await original<typeof import("./durableFiles")>();
-  return { ...real, atomicWrite: async (file: string, data: string) => { writes.push({ file, bytes: Buffer.byteLength(data) }); return real.atomicWrite(file, data); } };
-});
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ConversationStore } from "./conversationStore";
 import { BodyJson } from "./bodyJson";
+import { readTranscriptSync, transcriptStats } from "./transcriptFile";
 import type { Step } from "../agent/types";
 import type { Turn } from "../shared/turns";
 
 const roots: string[] = [];
-afterEach(() => { vi.restoreAllMocks(); writes.length = 0; for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
+const resetWrites = () => { transcriptStats.appends = transcriptStats.appendBytes = transcriptStats.rewrites = transcriptStats.rewriteBytes = 0; };
+afterEach(() => { vi.restoreAllMocks(); resetWrites(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
 
 function memento() {
   const values: Record<string, string> = {};
@@ -37,7 +34,10 @@ function fixture() {
   roots.push(root);
   return { context: { workspaceState: memento(), globalState: memento(), storageUri: { fsPath: root } }, dir: path.join(root, "conversations") };
 }
-const bodyFiles = () => writes.filter((write) => write.file.endsWith(".json"));
+/** Transcript saves that reached the disk: journal appends plus whole-file writes. */
+const bodyWrites = () => transcriptStats.appends + transcriptStats.rewrites;
+/** The transcript as any reader sees it: the base file with its journal applied. */
+const savedBody = (dir: string) => readTranscriptSync(path.join(dir, fs.readdirSync(dir).find((name) => name.endsWith(".json"))!)).body as any;
 const toolStep = (i: number, extra: Partial<Extract<Step, { kind: "tool-result" }>> = {}): Step[] => [
   { kind: "assistant", text: "", calls: [{ id: `c${i}`, name: "Read", arguments: "{}" }] },
   { kind: "tool-result", callId: `c${i}`, name: "Read", output: `output ${i} `.repeat(200), status: "completed", ...extra },
@@ -53,13 +53,14 @@ it("does not rewrite the transcript for run events, and writes them with the nex
   const conversation = await store.create();
   await store.update(conversation.id, { turns: turnsOf(2), steps: [{ kind: "user", text: "go" }] });
   await store.flush();
-  writes.length = 0;
+  resetWrites();
   for (let i = 0; i < 50; i++) await store.appendRunEvent(conversation.id, { runId: "r", type: "tool-result", at: i, data: { callId: `c${i}` } });
-  expect(bodyFiles()).toHaveLength(0);
+  expect(bodyWrites()).toBe(0);
   expect(store.peek(conversation.id)!.runEvents).toHaveLength(50);
   await store.flush();
-  expect(bodyFiles()).toHaveLength(1);
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), "utf8"));
+  // One journal entry holding the events; the transcript itself is not written again.
+  expect(transcriptStats).toMatchObject({ appends: 1, rewrites: 0 });
+  const saved = savedBody(dir);
   expect(saved.runEvents).toHaveLength(50);
   expect(saved.turns).toHaveLength(2);
 });
@@ -71,7 +72,7 @@ it("a regular save carries pending run events; large event payloads are cut down
   await store.appendRunEvent(conversation.id, { runId: "r", type: "tool-result", at: 1, data: { callId: "a", output: "x".repeat(100_000) } });
   await store.update(conversation.id, { turns: turnsOf(1) });
   await store.flush();
-  expect(bodyFiles()).toHaveLength(1);
+  expect(bodyWrites()).toBe(1);
   const event = store.peek(conversation.id)!.runEvents![0];
   expect(event.data).toEqual({ truncated: true, chars: expect.any(Number) });
 });
@@ -83,10 +84,10 @@ it("rewrites the transcript file with the lazily appended events after a timeout
     const store = new ConversationStore(context as any);
     const conversation = await store.create();
     await store.appendRunEvent(conversation.id, { runId: "r", type: "run-start", at: 1, data: { workspaceRoot: "/w" } });
-    expect(bodyFiles()).toHaveLength(0);
+    expect(bodyWrites()).toBe(0);
     await vi.advanceTimersByTimeAsync(3_500);
     await store.flush();
-    expect(bodyFiles().length).toBeGreaterThanOrEqual(1);
+    expect(bodyWrites()).toBeGreaterThanOrEqual(1);
   } finally { vi.useRealTimers(); }
 });
 
@@ -117,7 +118,7 @@ it("saves an unchanged history without cloning or re-serializing it while only t
   const contextState = { todos: [{ id: "1", content: "t", status: "pending" }] } as any;
   await store.update(conversation.id, { turns: turnsOf(5), steps, contextState });
   await store.flush();
-  writes.length = 0;
+  resetWrites();
   const clone = vi.spyOn(globalThis, "structuredClone");
   const stringify = vi.spyOn(JSON, "stringify");
   let turns = turnsOf(5);
@@ -127,13 +128,14 @@ it("saves an unchanged history without cloning or re-serializing it while only t
     await store.update(conversation.id, { turns, steps, contextState: { ...contextState } });
   }
   await store.flush();
-  expect(bodyFiles().length).toBeGreaterThanOrEqual(1);
+  expect(bodyWrites()).toBeGreaterThanOrEqual(1);
+  expect(transcriptStats.rewrites).toBe(0);
   // Cloning: only new turns (never the 800 step entries); serializing: no step is stringified again.
   const cloned = clone.mock.calls.map(([value]) => value as any);
   expect(cloned.some((value) => value?.kind === "tool-result" || value?.kind === "assistant" && "calls" in value)).toBe(false);
   const stringified = stringify.mock.calls.map(([value]) => value as any);
   expect(stringified.some((value) => value?.kind === "tool-result")).toBe(false);
-  expect(JSON.parse(fs.readFileSync(path.join(fixtureDir(context), fs.readdirSync(fixtureDir(context))[0]), "utf8")).steps).toHaveLength(800);
+  expect(savedBody(fixtureDir(context)).steps).toHaveLength(800);
 });
 function fixtureDir(context: { storageUri: { fsPath: string } }) { return path.join(context.storageUri.fsPath, "conversations"); }
 

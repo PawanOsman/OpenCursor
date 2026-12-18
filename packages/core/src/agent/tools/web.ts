@@ -9,24 +9,15 @@
 
 import { lookup as dnsLookup } from "dns/promises";
 import { isIP } from "net";
+import * as http from "http";
+import * as https from "https";
+import * as zlib from "zlib";
+import { Readable, pipeline } from "stream";
 import { defineTool } from "./types";
+import { decodeEntities, htmlToMarkdown } from "./htmlText";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36";
 
-/** Decode the handful of HTML entities that show up in result text. */
-function decodeEntities(s: string): string {
-  return s
-    .replace(/<[^>]+>/g, "")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#x2F;/g, "/")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /** DuckDuckGo wraps external links as /l/?uddg=<encoded>. Unwrap to the real URL. */
 function unwrapDdg(href: string): string {
@@ -138,48 +129,6 @@ export const webSearchTool = defineTool("WebSearch", false, async (input, abortS
 // not support media or PDFs — the model should use Shell for those.
 const BINARY_CT = /^(image|audio|video|font)\/|application\/(pdf|zip|octet-stream|gzip|x-tar|vnd\.|wasm|java-archive)/i;
 
-/** Convert an HTML document into compact, readable markdown. */
-function htmlToMarkdown(html: string): string {
-  // Prefer the <body>; drop non-content elements entirely.
-  let s = html.replace(/[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "");
-  s = s
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, "")
-    .replace(/<head[\s\S]*?<\/head>/gi, "")
-    .replace(/<!--[\s\S]*?-->/g, "");
-
-  // Structural elements -> markdown.
-  s = s
-    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, (_m, t) => `\n\n# ${t}\n\n`)
-    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, t) => `\n\n## ${t}\n\n`)
-    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, t) => `\n\n### ${t}\n\n`)
-    .replace(/<h[4-6][^>]*>([\s\S]*?)<\/h[4-6]>/gi, (_m, t) => `\n\n#### ${t}\n\n`)
-    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m, t) => `\n- ${t}`)
-    .replace(/<(p|div|section|article|tr|br|hr)[^>]*>/gi, "\n")
-    .replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href, t) => {
-      const text = decodeEntities(t);
-      return href && !href.startsWith("#") && text ? `[${text}](${href})` : text;
-    })
-    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/(strong|b)>/gi, (_m, _g, t) => `**${t}**`)
-    .replace(/<(em|i)[^>]*>([\s\S]*?)<\/(em|i)>/gi, (_m, _g, t) => `*${t}*`)
-    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_m, t) => `\`${decodeEntities(t)}\``);
-
-  // Strip whatever tags remain, decode entities, normalise whitespace.
-  s = s
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/^[ \t]+/gm, "")
-    .trim();
-  return s;
-}
 
 // ---- SSRF guard ----
 // No setting exists for local URLs, so loopback/private/link-local targets are
@@ -239,6 +188,11 @@ const systemLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: tr
 
 /** Reject URLs whose host is, or resolves to, a non-public address. */
 export async function assertPublicUrl(url: URL, lookup: Lookup = systemLookup): Promise<void> {
+  await resolvePublic(url, lookup);
+}
+
+/** The address to connect to for a URL, after checking that every address its host resolves to is public. */
+async function resolvePublic(url: URL, lookup: Lookup = systemLookup): Promise<string> {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`unsupported protocol "${url.protocol}" (only http/https)`);
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (!host) throw new Error("missing host");
@@ -247,6 +201,7 @@ export async function assertPublicUrl(url: URL, lookup: Lookup = systemLookup): 
   if (!addresses.length) throw new Error(`could not resolve ${host}`);
   const bad = addresses.find(isBlockedAddress);
   if (bad) throw new Error(`refusing to fetch ${host}: resolves to non-public address ${bad}`);
+  return addresses[0];
 }
 
 /** Read at most `cap` bytes of a body, cancelling the stream past the cap. */
@@ -271,16 +226,52 @@ async function readCapped(r: Response, cap: number): Promise<{ text: string; tru
   return { text: text + decoder.decode(), truncated: false };
 }
 
+/**
+ * One HTTP(S) request, never following redirects, whose connection goes to `address` whatever the URL's host resolves
+ * to at that moment. The host name is still used for the Host header and the TLS certificate.
+ */
+export function pinnedRequest(url: URL, init: RequestInit, address: string): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((value, key) => { headers[key] = value; });
+    headers["accept-encoding"] ??= "gzip, deflate, br";
+    const method = (init.method ?? "GET").toUpperCase();
+    const family = isIP(address) === 6 ? 6 : 4;
+    const request = (url.protocol === "https:" ? https : http).request(url, {
+      method, headers, signal: init.signal ?? undefined,
+      lookup: (_host, options, callback) => {
+        if ((options as { all?: boolean }).all) (callback as unknown as (error: null, list: Array<{ address: string; family: number }>) => void)(null, [{ address, family }]);
+        else callback(null, address, family);
+      },
+    }, (incoming) => {
+      const status = incoming.statusCode ?? 0;
+      const answer = new Headers();
+      for (const [key, value] of Object.entries(incoming.headers)) for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) { try { answer.append(key, one); } catch { /* a header fetch would not accept */ } }
+      if (status < 200 || status > 599) { incoming.destroy(); reject(new Error("unexpected HTTP status " + status)); return; }
+      if (method === "HEAD" || status === 204 || status === 205 || status === 304) { incoming.resume(); resolve(new Response(null, { status, statusText: incoming.statusMessage, headers: answer })); return; }
+      const encoding = String(incoming.headers["content-encoding"] ?? "").trim().toLowerCase();
+      const decoder = encoding === "gzip" || encoding === "x-gzip" ? zlib.createGunzip() : encoding === "deflate" ? zlib.createInflate() : encoding === "br" ? zlib.createBrotliDecompress() : undefined;
+      // pipeline, not pipe: closing either side closes the other, so a cancelled body releases the socket.
+      const body: Readable = decoder ? pipeline(incoming, decoder, () => undefined) as unknown as Readable : incoming;
+      if (decoder) { answer.delete("content-encoding"); answer.delete("content-length"); }
+      resolve(new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, { status, statusText: incoming.statusMessage, headers: answer }));
+    });
+    request.on("error", reject);
+    if (typeof init.body === "string") request.end(init.body); else request.end();
+  });
+}
+
+/** The transport guardedFetch uses (replaced in tests). */
+export const webTransport: { request: (url: URL, init: RequestInit, address: string) => Promise<Response> } = { request: pinnedRequest };
+
 /** Fetch with manual redirects; each hop is validated before it is requested. */
 export async function guardedFetch(start: URL, init: RequestInit, lookup?: Lookup): Promise<{ response: Response; url: URL }> {
   let url = start;
   for (let hop = 0; ; hop++) {
-    await assertPublicUrl(url, lookup);
-    const response = await fetch(url.toString(), { ...init, redirect: "manual" });
-    // fetch resolves the name again on its own, so a DNS answer that changed between the check above and the connection
-    // (rebinding) is not visible there. Resolve once more now and discard the response if the host stopped being public.
-    try { await assertPublicUrl(url, lookup); }
-    catch (error) { await response.body?.cancel().catch(() => {}); throw error; }
+    // The request connects to the address that was just checked. fetch would resolve the name again by itself, and a DNS
+    // server that answers differently the second time (rebinding) would then point it at a local address.
+    const address = await resolvePublic(url, lookup);
+    const response = await webTransport.request(url, init, address);
     const location = response.headers.get("location");
     if (response.status < 300 || response.status >= 400 || !location) return { response, url };
     await response.body?.cancel().catch(() => {});

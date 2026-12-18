@@ -61,6 +61,21 @@ describe("main-window prompt host", () => {
     expect(await multi).toEqual([1, 0]);
   });
 
+  it("does not let a remote browser answer a security question, only ordinary ones", async () => {
+    const { host, sent } = make();
+    host.ready();
+    const secure = host.prompt({ kind: "confirm", level: "warning", message: "Run these hooks?", buttons: ["Allow and run"] }, { mainWindow: true });
+    host.receive(questions(sent)[0].id, "Allow and run", true);
+    expect(await secure).toBeUndefined();
+    expect(host.pendingCount()).toBe(0);
+    const fromDesktop = host.prompt({ kind: "confirm", level: "warning", message: "Run these hooks?", buttons: ["Allow and run"] }, { mainWindow: true });
+    host.receive(questions(sent)[1].id, "Allow and run");
+    expect(await fromDesktop).toBe("Allow and run");
+    const ordinary = host.prompt({ kind: "confirm", level: "info", message: "Open example.com?", buttons: ["Allow", "Block"] });
+    host.receive(questions(sent)[2].id, "Allow", true);
+    expect(await ordinary).toBe("Allow");
+  });
+
   it("ignores answers with unknown or non-string ids", () => {
     const { host } = make();
     host.ready();

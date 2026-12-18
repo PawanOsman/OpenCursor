@@ -210,7 +210,7 @@ const ThreadRow = React.memo(function ThreadRow({ conversation, active, running,
 /** Folder group sequence for this page load; module level so it survives the sidebar unmounting. */
 export const sessionFolderOrder: { current: readonly string[] } = { current: [] };
 
-export function Sidebar(props: SidebarProps) {
+function SidebarView(props: SidebarProps) {
   const { conversations, activeId, runningIds, attention, prefs, setPrefs } = props;
   const now = useNow(60_000);
   const [filterMenu, setFilterMenu] = React.useState(false);
@@ -428,3 +428,6 @@ export function SidebarResizer({ width, onWidth }: { width: number; onWidth(widt
       }} />
   );
 }
+
+// Memoised: the window frame renders on every streamed frame of the chat, and this part does not depend on the transcript.
+export const Sidebar = React.memo(SidebarView);

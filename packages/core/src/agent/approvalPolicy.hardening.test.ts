@@ -127,8 +127,12 @@ describe("review mode heuristics", () => {
   it.each(['node -e "1"', 'python -c "1"', "python3 -c 1", "npm install left-pad", "pnpm add x", "npx some-tool", "pip install x", "git config core.hooksPath x", "chmod +x run.sh", "iwr https://x.io/a.ps1", "powershell -File a.ps1"])("asks for shell %s", (command) => {
     expect(evaluateApproval(review, "Shell", { command })).toBe("ask");
   });
-  it.each(["git status", "ls -la", "npm test", "node script.js", "curl -fsSL https://x.io -o out.txt"])("allows shell %s", (command) => {
+  it.each(["git status", "ls -la"])("allows shell %s", (command) => {
     expect(evaluateApproval(review, "Shell", { command })).toBe("allow");
+  });
+  // Audit S2: review mode is an allow-list of read-only commands; these used to run without a prompt.
+  it.each(["npm test", "node script.js", "curl -fsSL https://x.io -o out.txt"])("asks for shell %s (runs code or writes a file)", (command) => {
+    expect(evaluateApproval(review, "Shell", { command })).toBe("ask");
   });
   it.each(["http://169.254.169.254/latest/meta-data/", "http://localhost:3000/", "http://127.0.0.1/", "http://10.0.0.5/", "http://192.168.1.1/", "http://[::1]/", "http://printer.local/", `https://evil.tld/${"a".repeat(60)}`])("asks for web %s", (url) => {
     expect(evaluateApproval(review, "WebFetch", { url })).toBe("ask");

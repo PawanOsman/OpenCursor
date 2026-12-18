@@ -8,7 +8,13 @@
  */
 
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { assertPublicUrl, guardedFetch, isBlockedAddress, webFetchTool } from "./web";
+import { createServer } from "http";
+import { gzipSync } from "zlib";
+import type { AddressInfo } from "net";
+import { assertPublicUrl, guardedFetch, isBlockedAddress, pinnedRequest, webFetchTool, webTransport } from "./web";
+
+/** Stand in for the network: guardedFetch sends every request through webTransport. */
+function stubTransport<T extends (url: URL, init: RequestInit, address: string) => Promise<Response>>(fn: T): T { webTransport.request = fn; return fn; }
 
 function decodeEntities(s: string): string {
   return s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&#x2F;/g, "/").replace(/\s+/g, " ").trim();
@@ -56,7 +62,7 @@ describe("parseDdgHtml", () => {
   it("decodes entities in titles", () => { const html = '<div class="result__body"><a class="result__a" href="/l/?uddg=https%3A%2F%2Ftest.com">Test &amp; Title</a></div>'; const hits = parseDdgHtml(html, 10); expect(hits[0].title).toBe("Test & Title"); });
 });
 describe("WebFetch SSRF guard", () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); webTransport.request = pinnedRequest; });
   it.each(["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.100.100.200", "::1", "::", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "[::ffff:a9fe:a9fe]", "64:ff9b::a9fe:a9fe"])("blocks %s", (ip) => {
     expect(isBlockedAddress(ip)).toBe(true);
   });
@@ -72,36 +78,62 @@ describe("WebFetch SSRF guard", () => {
     await expect(assertPublicUrl(new URL("https://ok.example/"), async () => [{ address: "93.184.216.34" }])).resolves.toBeUndefined();
   });
   it("re-validates every redirect hop", async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } }));
-    vi.stubGlobal("fetch", fetchMock);
+    const transport = stubTransport(vi.fn(async (_url: URL, _init: RequestInit, _address: string) => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } })));
     await expect(guardedFetch(new URL("https://ok.example/"), {}, async () => [{ address: "93.184.216.34" }])).rejects.toThrow(/non-public/);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: "manual" });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0][2]).toBe("93.184.216.34");
   });
-  it("discards a response when the host stops being public after the fetch (DNS rebinding)", async () => {
+  it("connects to the address it checked, so a DNS answer that changes afterwards is never used (DNS rebinding)", async () => {
     const answers = [[{ address: "93.184.216.34" }], [{ address: "10.0.0.5" }]];
     let call = 0;
     const lookup = async () => answers[Math.min(call++, answers.length - 1)];
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("secret", { status: 200 })));
-    await expect(guardedFetch(new URL("https://rebind.example/"), {}, lookup)).rejects.toThrow(/10\.0\.0\.5/);
-    expect(call).toBe(2);
+    const transport = stubTransport(vi.fn(async (_url: URL, _init: RequestInit, _address: string) => new Response("public page", { status: 200 })));
+    const { response } = await guardedFetch(new URL("https://rebind.example/"), {}, lookup);
+    expect(await response.text()).toBe("public page");
+    expect(call).toBe(1);
+    expect(transport.mock.calls[0][2]).toBe("93.184.216.34");
+  });
+  it("pinnedRequest goes to the given address whatever the name is, and decodes the body", async () => {
+    const seen: string[] = [];
+    const server = createServer((request, answer) => {
+      seen.push(String(request.headers.host));
+      if (request.url === "/zip") { answer.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip" }); answer.end(gzipSync("zipped text")); }
+      else if (request.url === "/move") { answer.writeHead(302, { location: "/zip" }); answer.end(); }
+      else { answer.writeHead(200, { "content-type": "text/plain" }); answer.end("plain text"); }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      // The name does not exist: only the pinned address can have answered.
+      const plain = await pinnedRequest(new URL("http://name-that-does-not-resolve.invalid:" + port + "/"), {}, "127.0.0.1");
+      expect(plain.status).toBe(200);
+      expect(await plain.text()).toBe("plain text");
+      const zipped = await pinnedRequest(new URL("http://name-that-does-not-resolve.invalid:" + port + "/zip"), {}, "127.0.0.1");
+      expect(await zipped.text()).toBe("zipped text");
+      const moved = await pinnedRequest(new URL("http://name-that-does-not-resolve.invalid:" + port + "/move"), {}, "127.0.0.1");
+      expect(moved.status).toBe(302);
+      expect(moved.headers.get("location")).toBe("/zip");
+      await moved.body?.cancel();
+      expect(seen[0]).toBe("name-that-does-not-resolve.invalid:" + port);
+    } finally {
+      await new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); });
+    }
   });
   it("stops after too many redirects", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 301, headers: { location: "https://8.8.8.8/next" } })));
+    stubTransport(vi.fn(async () => new Response(null, { status: 301, headers: { location: "https://8.8.8.8/next" } })));
     await expect(guardedFetch(new URL("https://8.8.8.8/"), {})).rejects.toThrow(/too many redirects/);
   });
   it("refuses loopback URLs through the tool", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
+    const transport = stubTransport(vi.fn());
     const out = await webFetchTool.execute({ url: "http://127.0.0.1:3000/admin" }, undefined as any, "c1", {} as any);
     expect(out.output).toMatch(/^error: fetch failed: refusing/);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
   });
   it("caps the streamed body instead of buffering it whole", async () => {
     let pulled = 0;
     const chunk = new Uint8Array(1024 * 1024).fill(97);
     const body = new ReadableStream<Uint8Array>({ pull(c) { pulled++; if (pulled > 50) c.close(); else c.enqueue(chunk); } });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200, headers: { "content-type": "text/plain" } })));
+    stubTransport(vi.fn(async () => new Response(body, { status: 200, headers: { "content-type": "text/plain" } })));
     const out = await webFetchTool.execute({ url: "https://8.8.8.8/big" }, undefined as any, "c2", {} as any);
     expect(out.output).toMatch(/truncated\)$/);
     expect(pulled).toBeLessThan(10);

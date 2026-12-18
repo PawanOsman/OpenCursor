@@ -77,8 +77,13 @@ function AgentRow({ agent, now, callId, actions }: { agent: WorkflowSnapshotAgen
   );
 }
 
-/** Stages in order; the agents of a stage show while it runs or failed, and for finished runs on request. */
-export function WorkflowProgress({ snapshot, running, callId = "", compact = false, actions = {} }: {
+const NO_ACTIONS: WorkflowAgentActions = {};
+
+/**
+ * Stages in order; the agents of a stage show while it runs or failed, and for finished runs on request.
+ * Memoised: the same snapshot text parses to the same object, so events that leave the snapshot alone do not render it again.
+ */
+export const WorkflowProgress = React.memo(function WorkflowProgress({ snapshot, running, callId = "", compact = false, actions = NO_ACTIONS }: {
   snapshot: WorkflowSnapshot; running: boolean; callId?: string; compact?: boolean; actions?: WorkflowAgentActions;
 }) {
   const now = useTicker(running);
@@ -125,7 +130,7 @@ export function WorkflowProgress({ snapshot, running, callId = "", compact = fal
       {snapshot.log.length > 0 && running && <div className="wf-log" title={snapshot.log[snapshot.log.length - 1]}>{snapshot.log[snapshot.log.length - 1]}</div>}
     </div>
   );
-}
+});
 
 const STATE_LABEL = { running: "Running", completed: "Done", failed: "Failed", cancelled: "Stopped" } as const;
 
@@ -140,8 +145,11 @@ export function workflowTitle(view: WorkflowView): string {
 export { STATE_LABEL as WORKFLOW_STATE_LABEL };
 
 /** The Workflow tool call in the chat: the plan and its progress instead of a bare "Running...". */
-export function WorkflowCard({ block, actions = {} }: { block: ToolBlock; actions?: WorkflowAgentActions }) {
-  const view = React.useMemo(() => workflowViewOf(block), [block]);
+export function WorkflowCard({ block, actions = NO_ACTIONS }: { block: ToolBlock; actions?: WorkflowAgentActions }) {
+  // Keyed on what the view is made of, not on the block: the block is replaced on every event of the workflow's agents
+  // (their transcripts live on it), while the card only shows the snapshot in its result, its status and its id.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const view = React.useMemo(() => workflowViewOf(block), [block.result, block.status, block.callId]);
   const [open, setOpen] = React.useState(true);
   const stages = React.useMemo(() => view.snapshot ? workflowStages(view.snapshot) : [], [view.snapshot]);
   return (

@@ -125,7 +125,11 @@ describe("drafts", () => {
     expect(validateDraft({ ...base, env: [{ id: "1", key: "1bad", value: "1" }] }, ctx).errors.env).toMatch(/valid/);
     expect(validateDraft({ ...base, timeoutMs: "10" }, ctx).errors.timeoutMs).toBeTruthy();
     const remote = { ...emptyDraft(), name: "r", transport: "http" as const, url: "http://example.com/mcp" };
-    expect(validateDraft(remote, ctx).errors.url).toMatch(/HTTPS/);
+    // Plain http is accepted on any host since 8452ec5 ("allow plain http remote mcp servers on any host"); only other schemes and URL credentials are refused.
+    expect(validateDraft(remote, ctx).errors.url).toBeUndefined();
+    expect(validateDraft({ ...remote, url: "http://localhost:3000/mcp" }, ctx).errors.url).toBeUndefined();
+    expect(validateDraft({ ...remote, url: "ftp://example.com/mcp" }, ctx).errors.url).toMatch(/http:\/\/ or https:\/\//);
+    expect(validateDraft({ ...remote, url: "https://user:secret@example.com/mcp" }, ctx).errors.url).toMatch(/Credentials/);
     expect(validateDraft({ ...remote, url: "https://example.com/mcp", auth: "bearer" }, ctx).errors.bearer).toBeTruthy();
     expect(validateDraft({ ...remote, url: "https://example.com/mcp", auth: "headers", headers: [{ id: "1", key: "X", value: "1" }, { id: "2", key: "x", value: "2" }] }, ctx).errors.headers).toMatch(/twice/);
   });

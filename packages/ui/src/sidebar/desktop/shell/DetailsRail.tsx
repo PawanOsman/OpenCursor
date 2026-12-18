@@ -20,9 +20,12 @@ import { WorkflowDock } from "../../components/WorkflowDock";
 /** Running subagents and commands of the conversation, plus detached commands that outlive the run that started them. */
 function BackgroundCard({ session, controller }: { session: DesktopSessionData; controller: DockController }) {
   const { turns, running: live, liveJobs, background = [], actions } = session;
-  const tasks = React.useMemo(() => deriveTasks(turns, live, liveJobs).filter(task => task.status === "running" && task.depth === 0), [turns, live, liveJobs]);
+  // One scan of the transcript for both lists (and it is shared with the title row and the Tasks pane, see tasksModel).
+  const { tasks, interrupted } = React.useMemo(() => {
+    const top = deriveTasks(turns, live, liveJobs).filter(task => task.depth === 0);
+    return { tasks: top.filter(task => task.status === "running"), interrupted: top.filter(task => task.status === "interrupted") };
+  }, [turns, live, liveJobs]);
   // De-duplicate by job id: two different jobs may run the same command line.
-  const interrupted = React.useMemo(() => deriveTasks(turns, live, liveJobs).filter(task => task.status === "interrupted" && task.depth === 0), [turns, live, liveJobs]);
   const known = new Set(tasks.map(task => task.jobId).filter((id): id is string => !!id));
   const detached = background.filter(job => !known.has(job.id));
   const count = tasks.length + detached.length;
@@ -72,12 +75,14 @@ function BackgroundCard({ session, controller }: { session: DesktopSessionData; 
 function WorkflowsCard({ session }: { session: DesktopSessionData }) {
   const views = React.useMemo(() => workflowsOf(session.turns), [session.turns]);
   const { actions } = session;
+  // Stable, so the memoised workflow rows only render when their own snapshot changes.
+  const agentActions = React.useMemo(() => ({ onOpenAgent: actions.openSubagent, onStopAgent: actions.stopTask }), [actions]);
   if (!views.length) return null;
   const running = workflowTotals(views).running;
   return (
     <Card title={views.length > 1 ? "Workflows" : "Workflow"} aside={running > 0 ? <span className="dk-chip">{running} running</span> : undefined}>
       <WorkflowDock views={views} onStop={actions.stopTask}
-        actions={{ onOpenAgent: actions.openSubagent, onStopAgent: actions.stopTask }} />
+        actions={agentActions} />
     </Card>
   );
 }

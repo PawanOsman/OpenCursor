@@ -198,8 +198,11 @@ export function parseWorkflowScript(script: string): { meta: WorkflowMeta; body:
   let value: unknown;
   try {
     // An empty context has no variables of ours: any identifier reference throws a ReferenceError.
-    const raw = vm.runInNewContext("(" + literal + ")", Object.create(null), { timeout: 100, filename: "workflow-meta" });
-    value = JSON.parse(JSON.stringify(raw));
+    // Serialised inside the sandbox: a toJSON hook in the literal then runs under the timeout and without code generation,
+    // and only a string crosses back.
+    const raw = vm.runInNewContext("JSON.stringify(" + literal + ")", Object.create(null), { timeout: 100, filename: "workflow-meta", contextCodeGeneration: { strings: false, wasm: false } });
+    if (typeof raw !== "string") throw new Error("not a plain object");
+    value = JSON.parse(raw);
   } catch (error) {
     throw new WorkflowScriptError("meta must be a pure literal (no variables or expressions): " + (error instanceof Error ? error.message : String(error)));
   }
@@ -243,17 +246,16 @@ export function extractJson(text: string): unknown | undefined {
 }
 
 /** Schema keywords whose value is a map of name -> subschema (the map keys are names, not keywords). */
-const SCHEMA_MAPS = new Set(["properties", "$defs", "definitions", "dependentSchemas"]);
-/** Schema keywords whose value is one subschema. */
-const SCHEMA_SINGLE = new Set(["items", "additionalItems", "additionalProperties", "unevaluatedItems", "unevaluatedProperties", "not", "if", "then", "else", "contains", "propertyNames"]);
-/** Schema keywords whose value is an array of subschemas. */
-const SCHEMA_LISTS = new Set(["allOf", "anyOf", "oneOf", "prefixItems", "items"]);
+const SCHEMA_MAPS = new Set(["properties", "$defs", "definitions", "dependentSchemas", "dependencies"]);
+/** Keywords whose value is data, not a schema: a property called "pattern" inside them is harmless. */
+const SCHEMA_DATA = new Set(["const", "default", "enum", "examples", "required"]);
 /** Keywords that make Ajv build a host RegExp from model-authored text: a backtracking pattern would freeze the extension host. */
 const REGEX_KEYWORDS = ["pattern", "patternProperties", "format"];
 
 /** Throws when a schema uses a regex-bearing keyword anywhere a keyword can appear. */
 export function assertSafeSchema(schema: unknown, path = "schema", depth = 0): void {
-  if (!schema || typeof schema !== "object" || depth > 64) return;
+  if (!schema || typeof schema !== "object") return;
+  if (depth > 64) throw new Error(`the schema is nested too deeply at ${path}`);
   if (Array.isArray(schema)) { schema.forEach((item, i) => assertSafeSchema(item, `${path}[${i}]`, depth + 1)); return; }
   const node = schema as Record<string, unknown>;
   for (const keyword of REGEX_KEYWORDS) {
@@ -264,7 +266,8 @@ export function assertSafeSchema(schema: unknown, path = "schema", depth = 0): v
   for (const [key, value] of Object.entries(node)) {
     if (SCHEMA_MAPS.has(key) && value && typeof value === "object" && !Array.isArray(value)) {
       for (const [name, sub] of Object.entries(value)) assertSafeSchema(sub, `${path}.${key}.${name}`, depth + 1);
-    } else if (SCHEMA_SINGLE.has(key) || SCHEMA_LISTS.has(key)) {
+    } else if (!SCHEMA_DATA.has(key)) {
+      // Any other value may hold a subschema (a keyword this list does not know, or one a later draft adds).
       assertSafeSchema(value, `${path}.${key}`, depth + 1);
     }
   }
@@ -285,6 +288,12 @@ const PRELUDE = [
   "  var pending = new Map();",
   "  var seq = 0;",
   "  function msg(e) { return String(e && e.message !== undefined ? e.message : e); }",
+  // An error raised inside a host function (a stack overflow at its entry, for one) belongs to the host realm: its
+  // constructor chain reaches the host Function. No such error may ever reach the script, so every host call is wrapped
+  // and rethrows a sandbox Error that carries only the message text.
+  "  function guard(fn) { return function (a, b, c) { try { return fn(a, b, c); } catch (e) { var text; try { text = msg(e); } catch (e2) { text = 'host call failed'; } throw new Error(text); } }; }",
+  "  var hostAgent = guard(host.agent), hostPhase = guard(host.phase), hostLog = guard(host.log), hostDone = guard(host.done);",
+  "  host = null;",
   "  function hidden(name, fn) { Object.defineProperty(globalThis, name, { value: fn, enumerable: false, configurable: false, writable: false }); }",
   "  hidden(names.settle, function (id, ok, payload) {",
   "    var p = pending.get(id);",
@@ -296,11 +305,11 @@ const PRELUDE = [
   "    Promise.resolve().then(fn).then(function (v) {",
   "      var out;",
   "      try { out = v === undefined ? 'null' : JSON.stringify(v); if (out === undefined) out = 'null'; }",
-  "      catch (e) { host.done(false, 'the workflow return value is not JSON-serialisable: ' + msg(e)); return; }",
-  "      host.done(true, out);",
+  "      catch (e) { hostDone(false, 'the workflow return value is not JSON-serialisable: ' + msg(e)); return; }",
+  "      hostDone(true, out);",
   "    }, function (e) {",
   "      var stack = e && e.stack ? String(e.stack).split(NL).slice(0, 4).join(NL) : '';",
-  "      host.done(false, msg(e) + (stack ? NL + stack : ''));",
+  "      hostDone(false, msg(e) + (stack ? NL + stack : ''));",
   "    });",
   "  });",
   "  function quiet(p) { p.catch(function () {}); return p; }",
@@ -322,7 +331,7 @@ const PRELUDE = [
   "      var id = ++seq;",
   "      var raw = await new Promise(function (res, rej) {",
   "        pending.set(id, { res: res, rej: rej });",
-  "        try { host.agent(id, prompt, optsJson); } catch (e) { pending.delete(id); rej(new Error(msg(e))); }",
+  "        try { hostAgent(id, prompt, optsJson); } catch (e) { pending.delete(id); rej(new Error(msg(e))); }",
   "      });",
   "      return JSON.parse(raw);",
   "    })());",
@@ -338,7 +347,7 @@ const PRELUDE = [
   "        try {",
   "          if (typeof thunk !== 'function') throw new Error('item ' + i + ' is not a function (pass () => agent(...))');",
   "          return await thunk();",
-  "        } catch (e) { host.log('parallel: item ' + i + ' failed: ' + msg(e)); return null; }",
+  "        } catch (e) { hostLog('parallel: item ' + i + ' failed: ' + msg(e)); return null; }",
   "      }));",
   "    })());",
   "  }",
@@ -352,19 +361,19 @@ const PRELUDE = [
   "          var prev = item;",
   "          for (var k = 0; k < stages.length; k++) prev = await stages[k](prev, item, index);",
   "          return prev;",
-  "        } catch (e) { host.log('pipeline: item ' + index + ' dropped: ' + msg(e)); return null; }",
+  "        } catch (e) { hostLog('pipeline: item ' + index + ' dropped: ' + msg(e)); return null; }",
   "      }));",
   "    })());",
   "  }",
   "  globalThis.agent = agent;",
   "  globalThis.parallel = parallel;",
   "  globalThis.pipeline = pipeline;",
-  "  globalThis.phase = function phase(title) { host.phase(String(title)); };",
+  "  globalThis.phase = function phase(title) { hostPhase(String(title)); };",
   "  globalThis.log = function log(message) {",
   "    var text;",
   "    if (typeof message === 'string') text = message;",
   "    else { try { text = JSON.stringify(message); } catch (e) { text = String(message); } }",
-  "    host.log(String(text));",
+  "    hostLog(String(text));",
   "  };",
   "  globalThis.args = argsJson === '' ? undefined : JSON.parse(argsJson);",
   "})",

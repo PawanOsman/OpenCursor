@@ -13,7 +13,8 @@
  * Each action type has a mode plus allow/deny pattern lists:
  *   - "allow"  → run without asking
  *   - "ask"    → prompt the user every time
- *   - "review" → auto-review: allow when it looks safe, ask when risky
+ *   - "review" → auto-review: allow when it looks safe, ask when risky. For shell commands "safe" is an allow-list of
+ *                read-only commands (see `reviewShellReadOnly`); everything else asks.
  *   - "deny"   → always block
  * Deny list beats allow list beats mode.
  */
@@ -21,7 +22,7 @@
 // Scope-aware path: posix semantics for a remote (SSH) workspace, node's own path otherwise.
 import { path as nodePath } from "../remote/scopedFs";
 import { currentRemote } from "../remote/scope";
-import { realpathSync as fsRealpathSync } from "fs";
+import { realpathSync as fsRealpathSync, existsSync } from "fs";
 import { planRelativePath } from "../shared/planPath";
 import { describeComputerAction } from "../shared/computerPresentation";
 import { COMPUTER_OBSERVE_ACTIONS } from "./computer/types";
@@ -95,6 +96,8 @@ const PATH_INPUTS: Record<string, string[]> = {
 	FetchMcpResource: ["downloadPath"],
 	ReadLints: ["paths"],
 	Rg: ["working_directory"],
+	// Reports whether each path exists and its size: outside the workspace that goes through the "outside" gate.
+	PresentFiles: ["files"],
 };
 
 // ripgrep flags whose value is the next argv entry (exact spellings only:
@@ -591,9 +594,10 @@ export function matchPattern(pattern: string, subject: string, prefixOk: boolean
 	return prefixOk ? sl === pl || sl.startsWith(pl + " ") || sl.startsWith(pl + "\t") : sl === pl || sl.endsWith("/" + pl);
 }
 
-// Risky-looking subjects for "review" mode. ponytail: heuristic regexes; swap for
+// Risky-looking subjects for "review" mode. `format` is the disk command: not the `--format=` / `format:` of git and
+// other tools. ponytail: heuristic regexes; swap for
 // an LLM judge (autoJudgeModel) if pattern coverage proves too coarse.
-const RISKY_SHELL = /(\brm\s+-\w*[rf]|\brmdir\b|\bdel\s+\/|\bformat\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bsudo\b|\bchmod\s+777|\bchown\b|\bgit\s+push\s+--force|\bgit\s+reset\s+--hard|\bgit\s+clean|\bnpm\s+publish|\bcurl[^|]*\|\s*(ba)?sh|\bwget[^|]*\|\s*(ba)?sh|Remove-Item.*-Recurse|Stop-Computer|Restart-Computer|\breg\s+delete|\btaskkill|\b(?:node|deno|bun)\s+(?:-e|--eval|-p|--print)\b|\bpython[\d.]*\s+-c\b|\b(?:perl|ruby)\s+-e\b|(?:^|[\s;&|(])(?:ba|z|k)?sh\s+-c\b|\b(?:pwsh|powershell)(?:\.exe)?\b|\bRemove-Item\b|\bInvoke-Expression\b|\biex\b|\b(?:Invoke-WebRequest|iwr|irm|Invoke-RestMethod)\b|\bStart-Process\b|\b(?:npm|pnpm|yarn|bun)\s+(?:install|add|i|exec|dlx)\b|\bnpx\b|\bpip[\d.]*\s+install\b|\bgit\s+config\b|\bchmod\s+\+x\b)/i;
+const RISKY_SHELL = /(\brm\s+-\w*[rf]|\brmdir\b|\bdel\s+\/|(?<![-=:\w])format\b(?![=:])|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bsudo\b|\bchmod\s+777|\bchown\b|\bgit\s+push\s+--force|\bgit\s+reset\s+--hard|\bgit\s+clean|\bnpm\s+publish|\bcurl[^|]*\|\s*(ba)?sh|\bwget[^|]*\|\s*(ba)?sh|Remove-Item.*-Recurse|Stop-Computer|Restart-Computer|\breg\s+delete|\btaskkill|\b(?:node|deno|bun)\s+(?:-e|--eval|-p|--print)\b|\bpython[\d.]*\s+-c\b|\b(?:perl|ruby)\s+-e\b|(?:^|[\s;&|(])(?:ba|z|k)?sh\s+-c\b|\b(?:pwsh|powershell)(?:\.exe)?\b|\bRemove-Item\b|\bInvoke-Expression\b|\biex\b|\b(?:Invoke-WebRequest|iwr|irm|Invoke-RestMethod)\b|\bStart-Process\b|\b(?:npm|pnpm|yarn|bun)\s+(?:install|add|i|exec|dlx)\b|\bnpx\b|\bpip[\d.]*\s+install\b|\bgit\s+config\b|\bchmod\s+\+x\b)/i;
 // HTTP clients sending local data out (curl/wget flags are case-sensitive).
 const RISKY_UPLOAD = /\bcurl\b[^|;&\n]*\s(?:-[a-zA-Z]*[dFT]|--data[\w-]*|--form[\w-]*|--upload-file|--json)|\bwget\b[^|;&\n]*\s--(?:post|body)-(?:data|file)\b/;
 const RISKY_PS_UPLOAD = /\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^|;&\n]*\s-(?:Body|InFile)\b/i;
@@ -667,6 +671,25 @@ function looksRisky(type: ApprovalActionType, subject: string): boolean {
 
 export type ApprovalDecision = "allow" | "ask" | "deny";
 
+/** What the caller knows about where a call would run. */
+export interface ApprovalContext {
+	/**
+	 * Directories a Shell call without `working_directory` may start in: the directory each shell session of the
+	 * conversation remembers after a `cd` (see `shellSessionCwds`). The workspace root always counts as well, and review
+	 * mode allows a command only when it is read-only from every one of them.
+	 */
+	shellCwds?: readonly string[];
+}
+
+/** Where a shell command would run, for review mode. */
+interface ShellPlace {
+	/** git would use a repository whose config the agent could not have written silently. */
+	gitTrusted: () => boolean;
+	/** The remembered directory is still inside the workspace. */
+	insideWorkspace: () => boolean;
+}
+const ANYWHERE: ShellPlace = { gitTrusted: () => true, insideWorkspace: () => true };
+
 /**
  * Decide one subject against a rule. `canonical` (edits/delete) is the
  * symlink-resolved path: allow rules see only it, deny rules see both.
@@ -705,6 +728,450 @@ function unquotedScanClean(s: string, escape: string): boolean {
 	return quote === "";
 }
 
+// ---- Shell words: shared by review mode, allow rules and deny rules ----
+
+/** Blank characters a shell may split words on: PowerShell also splits on U+00A0, U+0085 and the other Unicode spaces. */
+const SHELL_BLANK = /[\s\u0085]/;
+
+interface ShellWords { words: string[]; clean: boolean }
+
+/**
+ * The words of one command (already split by `splitShellCommands`), quotes removed. `clean` is false when the text holds
+ * something the two shells read differently or that is not plain words: an open quote, a variable or backtick, a
+ * backslash in front of a quote or blank, or an unquoted operator. A discard or fd duplication (`2>&1`, `2>/dev/null`)
+ * is dropped. A backslash stays in the word (PowerShell reads it literally): see `wordForms` for the POSIX reading.
+ */
+function shellWords(segment: string): ShellWords {
+	const words: string[] = [];
+	let clean = true;
+	let buf = "";
+	let started = false, quoted = false, meta = false;
+	let quote: '"' | "'" | undefined;
+	const end = () => {
+		if (!started) return;
+		if (meta && !quoted && /^\d*>+(?:&\d+|\/dev\/null|nul)$/i.test(buf)) { /* harmless redirection: not a word */ }
+		else { if (meta) clean = false; words.push(buf); }
+		buf = ""; started = false; quoted = false; meta = false;
+	};
+	for (let i = 0; i < segment.length; i++) {
+		const c = segment[i];
+		if (quote) {
+			if (c === quote) { quote = undefined; continue; }
+			if (quote === '"' && (c === "$" || c === "`" || (c === "\\" && segment[i + 1] === '"'))) clean = false;
+			buf += c;
+			continue;
+		}
+		if (c === '"' || c === "'") { quote = c; started = true; quoted = true; continue; }
+		if (SHELL_BLANK.test(c)) { end(); continue; }
+		if (c === "\\") {
+			const next = segment[i + 1];
+			if (next === undefined || next === '"' || next === "'" || SHELL_BLANK.test(next)) clean = false;
+		} else if (c === "$" || c === "`") clean = false;
+		else if ("<>|&;(){}".includes(c)) meta = true;
+		buf += c;
+		started = true;
+	}
+	if (quote) clean = false;
+	end();
+	return { words, clean };
+}
+
+/** A word as PowerShell reads it (backslash literal) and as a POSIX shell does (backslash dropped). */
+const wordForms = (word: string): string[] => (word.includes("\\") ? [word, word.replace(/\\([\s\S])/g, "$1")] : [word]);
+
+/** The program a command word names: directory and `.exe` removed, lower case. */
+const programName = (word: string): string => word.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
+
+/** True for `--name` / `--name=value` where name is one of `names` or an abbreviation of one (git and GNU tools accept unique prefixes). */
+const longOption = (word: string, names: string[]): boolean => {
+	const m = /^--([^=]+)/.exec(word);
+	return !!m && names.some((name) => name.startsWith(m[1]));
+};
+
+/** git options that sit before the subcommand and take the next word as their value. */
+const GIT_PRE_VALUE = /^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--super-prefix|--attr-source)$/;
+const GIT_DIFF_FAMILY = new Set(["diff", "log", "show", "whatchanged", "format-patch", "diff-tree", "diff-index", "diff-files", "range-diff", "stash", "reflog"]);
+
+/** `git [options] <subcommand> [args]` taken apart. */
+function gitShape(args: string[]): { pre: string[]; sub: string | undefined; rest: string[] } {
+	let i = 0;
+	while (i < args.length && args[i].startsWith("-")) i += GIT_PRE_VALUE.test(args[i]) ? 2 : 1;
+	return { pre: args.slice(0, i), sub: args[i], rest: args.slice(i + 1) };
+}
+
+/**
+ * True when the command carries an option that makes an otherwise harmless program write a file or run another program:
+ * `git log --output=FILE`, `git -c core.pager=CMD log`, `git fetch --upload-pack=CMD`, `go test -exec CMD`, `find -exec`, `rg --pre CMD`,
+ * `sort -o FILE`. A prefix allow rule ("git log") and review mode's read-only list cannot vouch for these.
+ */
+function execOrWriteOption(words: string[]): boolean {
+	const readings = words.some((w) => w.includes("\\")) ? [words, words.map((w) => w.replace(/\\([\s\S])/g, "$1"))] : [words];
+	return readings.some((reading) => {
+		const program = programName(reading[0] ?? "");
+		const args = reading.slice(1);
+		if (program === "git") {
+			const { pre, sub, rest } = gitShape(args);
+			if (pre.some((w) => /^-c/.test(w) || longOption(w, ["config-env", "exec-path", "git-dir", "work-tree"]))) return true;
+			const family = sub !== undefined && GIT_DIFF_FAMILY.has(sub);
+			for (const w of rest) {
+				if (w === "--") break;
+				if (longOption(w, ["output", "output-directory", "ext-diff", "upload-pack", "receive-pack", "exec", "open-files-in-pager"])) return true;
+				if (sub === "grep" ? /^-[A-Za-z]*O/.test(w) : /^-O/.test(w)) return true;
+				if (family && /^-o/.test(w)) return true;
+				if ((sub === "clone" || sub === "ls-remote" || sub === "fetch-pack") && /^-u/.test(w)) return true;
+			}
+			return false;
+		}
+		if (program === "go") return args.some((w) => /^--?(?:exec|toolexec)(?:=|$)/.test(w));
+		if (program === "find") return args.some((w) => /^-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)$/.test(w));
+		if (program === "rg") return args.some((w) => /^--(?:pre|hostname-bin)(?:=|$)/.test(w));
+		if (program === "sort") return args.some((w) => /^-[A-Za-z]*o/.test(w) || longOption(w, ["output", "compress-program"]));
+		return false;
+	});
+}
+
+/** A protected location (see PROTECTED_EDIT) named anywhere in a command word: as an operand, an option value (`--output=.git/x`) or glued to a short option. */
+const PROTECTED_TOKEN = /(?:^|[\\/=:,;@])(?:\.git|\.vscode|\.husky|\.devcontainer|\.opencursor|\.cursor[\\/]+hooks|\.claude[\\/]+(?:hooks|settings(?:\.local)?\.json))(?:[\\/.: ]|$)|(?:^|[\\/=:,;@])(?:\.gitattributes|\.gitmodules|\.mcp\.json)[.: ]*$|\.code-workspace[.: ]*$|(?:^|[\\/=:,;@])git~\d/i;
+
+function protectedOperand(words: string[]): boolean {
+	return words.slice(1).some((word) => wordForms(word).some((form) => PROTECTED_TOKEN.test(form) || PROTECTED_TOKEN.test(form.replace(/^--?[A-Za-z]/, ""))));
+}
+
+/** What an allow-list prefix rule must not cover: see `execOrWriteOption` and `protectedOperand`. */
+function allowRuleEscapes(subject: string): boolean {
+	const { words } = shellWords(subject);
+	return execOrWriteOption(words) || protectedOperand(words);
+}
+
+// ---- Review mode for shell: an allow-list of read-only commands ----
+
+const anyArgs = () => true;
+const GIT_BRANCH_LIST = /^(?:-a|-r|-v|-vv|-l|-i|--all|--remotes|--verbose|--list|--show-current|--ignore-case|--no-color|--color(?:=\w+)?|--(?:no-)?(?:merged|contains)(?:=.*)?|--points-at=.*|--sort=.*|--format=.*|--column(?:=.*)?|--no-column|--abbrev(?:=\d+)?|--no-abbrev)$/;
+const GIT_TAG_LIST = /^(?:-l|-i|-n\d*|--list|--ignore-case|--color(?:=\w+)?|--(?:no-)?(?:merged|contains)(?:=.*)?|--points-at=.*|--sort=.*|--format=.*|--column(?:=.*)?|--no-column)$/;
+const GIT_READ_SUBCOMMANDS = new Set(["status", "diff", "log", "show", "whatchanged", "rev-parse", "rev-list", "ls-files", "ls-tree", "blame", "describe", "shortlog", "cat-file", "merge-base", "name-rev", "show-ref", "for-each-ref", "count-objects", "check-ignore", "grep", "diff-tree"]);
+
+/** git subcommands that only read. Options before the subcommand are refused except the ones that change nothing. */
+function gitReadOnly(args: string[]): boolean {
+	let i = 0;
+	while (i < args.length && /^(?:--no-pager|-P|--no-optional-locks|--literal-pathspecs)$/.test(args[i])) i++;
+	const sub = args[i];
+	const rest = args.slice(i + 1);
+	if (sub === undefined) return false;
+	if (sub === "--version" || sub === "version") return rest.length === 0;
+	if (GIT_READ_SUBCOMMANDS.has(sub)) return true;
+	// Listing forms only: with a name these create, move or delete.
+	const listing = (allowed: RegExp) => { const list = rest.some((w) => w === "-l" || w === "--list"); return rest.every((w) => (w.startsWith("-") ? allowed.test(w) : list)); };
+	if (sub === "branch") return listing(GIT_BRANCH_LIST);
+	if (sub === "tag") return listing(GIT_TAG_LIST);
+	if (sub === "remote") return rest.every((w) => w === "-v" || w === "--verbose") || (rest[0] === "get-url" && rest.length <= 3);
+	if (sub === "stash") return rest[0] === "list" || rest[0] === "show";
+	if (sub === "reflog") return rest.length === 0 || rest[0] === "show";
+	if (sub === "worktree") return rest.length === 1 && rest[0] === "list";
+	return false;
+}
+
+/**
+ * Commands that only list or read. Options that write or execute are refused separately by `execOrWriteOption`.
+ * `cd` and its relatives are left out on purpose: the shell session keeps the directory for later calls, so the user sees
+ * every change of directory. The checks here (relative paths, which repository git reads) then use the remembered
+ * directory the caller reports (`ApprovalContext.shellCwds`).
+ */
+const READ_ONLY_COMMANDS: Record<string, (args: string[]) => boolean> = {
+	ls: anyArgs, dir: anyArgs, pwd: anyArgs, cat: anyArgs, type: anyArgs, head: anyArgs, tail: anyArgs, wc: anyArgs, nl: anyArgs, cut: anyArgs,
+	stat: anyArgs, basename: anyArgs, dirname: anyArgs, realpath: anyArgs, which: anyArgs, where: anyArgs,
+	echo: anyArgs,
+	grep: anyArgs, egrep: anyArgs, fgrep: anyArgs, findstr: anyArgs, rg: anyArgs, find: anyArgs, sort: anyArgs,
+	// `uniq IN OUT` writes OUT; `tree -o FILE` writes FILE.
+	uniq: (args) => args.filter((w) => !w.startsWith("-")).length <= 1,
+	tree: (args) => !args.some((w) => /^-o/.test(w) || longOption(w, ["output"])),
+	git: gitReadOnly,
+	"get-childitem": anyArgs, gci: anyArgs, "get-content": anyArgs, gc: anyArgs, "select-string": anyArgs, sls: anyArgs,
+	"test-path": anyArgs, "get-location": anyArgs, gl: anyArgs, "resolve-path": anyArgs, rvpa: anyArgs, "get-item": anyArgs, gi: anyArgs,
+	"measure-object": anyArgs, measure: anyArgs, "select-object": anyArgs, select: anyArgs, "sort-object": anyArgs,
+	"out-string": anyArgs, "write-output": anyArgs, "write-host": anyArgs,
+};
+/** Commands whose arguments are text, not paths. */
+const TEXT_ARGS = new Set(["echo", "write-output", "write-host"]);
+/** Windows programs that take `/x` switches. */
+const SLASH_SWITCHES = new Set(["findstr", "where", "tree"]);
+
+/** Version queries of common tools. Left out on purpose: tools that read the version to run from the project (yarn, pnpm, cargo, go). */
+const VERSION_QUERY: Record<string, RegExp> = (() => {
+	const dashV = /^(?:--version|-v)$/, capV = /^(?:--version|-V)$/;
+	return {
+		node: dashV, npm: dashV, bun: dashV, ruby: dashV, php: dashV, gcc: dashV, "g++": dashV, clang: dashV, make: dashV, docker: dashV,
+		deno: capV, python: capV, python3: capV, py: capV, pip: capV, pip3: capV,
+		java: /^(?:--version|-version)$/, javac: /^(?:--version|-version)$/, cmake: /^--version$/, dotnet: /^(?:--version|--info|--list-sdks|--list-runtimes)$/,
+	};
+})();
+
+/**
+ * A path argument review mode lets a read-only command touch: inside the workspace as far as the text shows. Refused:
+ * home (`~`), absolute and UNC paths (a UNC path is a network request), drive and PowerShell provider paths (`env:`), `..`.
+ */
+function reviewArgSafe(word: string, slashSwitches: boolean): boolean {
+	return wordForms(word).every((form) => {
+		const candidates: string[] = [];
+		const slash = slashSwitches ? /^\/[A-Za-z?]{1,2}(?::|$)/.exec(form) : null;
+		if (slash) candidates.push(form.slice(slash[0].length));
+		else {
+			candidates.push(form);
+			if (form.startsWith("-")) {
+				const eq = form.indexOf("="), colon = form.indexOf(":");
+				if (eq >= 0) candidates.push(form.slice(eq + 1));
+				if (colon >= 0) candidates.push(form.slice(colon + 1));
+				candidates.push(form.replace(/^--?[A-Za-z]/, ""));
+			}
+		}
+		// PowerShell reads an unquoted `a,b` as two arguments: every piece is judged as a path of its own.
+		return candidates.flatMap((v) => (v.includes(",") ? [v, ...v.split(",")] : [v])).every((v) => !(/^[~\\/]/.test(v) || /^[A-Za-z]:/.test(v) || v.includes("::") || /^(?:env|variable|function|alias|cert|registry|wsman|hk[a-z]{2,})\w*:/i.test(v) || /(^|[\\/])\.\.([\\/]|$)/.test(v)));
+	});
+}
+
+// ---- Search commands: which words are the pattern, not a path ----
+
+/**
+ * Option tables of a grep-like program. They must be exact: a flag wrongly listed as taking a value would swallow the
+ * pattern and make the first path look like one. Anything not listed makes `searchPatternWords` give up.
+ */
+interface SearchSyntax {
+	/** Short options without a value. */
+	bool: string;
+	/** Short options whose value is the rest of the word or the next word. */
+	value: string;
+	boolLong: Set<string>;
+	valueLong: Set<string>;
+	/** Long options that take a value only as `--name=value`. */
+	optionalLong: Set<string>;
+	/** Options after which no operand is a pattern (the pattern comes from a file, or the command lists instead of searching). */
+	noPatternShort: string;
+	noPatternLong: Set<string>;
+	/** Options whose value is optional in one implementation and required in another: only the unambiguous spelling is read. */
+	ambiguousShort: string;
+	ambiguousLong: Set<string>;
+}
+
+const wordSet = (text: string) => new Set(text.split(" "));
+const GREP_SYNTAX: SearchSyntax = {
+	bool: "EFGPiyvwxcLloqsbHhnTZaIrRUzV0123456789",
+	value: "efmABDd",
+	boolLong: wordSet("extended-regexp fixed-strings basic-regexp perl-regexp ignore-case no-ignore-case invert-match word-regexp line-regexp count files-without-match files-with-matches only-matching quiet silent no-messages byte-offset with-filename no-filename line-number initial-tab null null-data text recursive dereference-recursive line-buffered binary unix-byte-offsets no-group-separator version help"),
+	valueLong: wordSet("regexp file max-count after-context before-context devices directories binary-files include exclude exclude-from exclude-dir label group-separator"),
+	optionalLong: wordSet("color colour"),
+	noPatternShort: "f",
+	noPatternLong: wordSet("file version help"),
+	// BSD grep: `-C[num]`, `--context[=num]`. GNU grep: `-C NUM`.
+	ambiguousShort: "C",
+	ambiguousLong: wordSet("context"),
+};
+const RG_SYNTAX: SearchSyntax = {
+	bool: "abcFHhIiLlNnoPpqSsUuVvwxz0.",
+	value: [...RG_VALUE_SHORT].join(""),
+	boolLong: wordSet("ignore-case smart-case case-sensitive fixed-strings word-regexp line-regexp invert-match count count-matches files-with-matches files-without-match only-matching line-number no-line-number with-filename no-filename text search-zip follow hidden no-ignore no-ignore-vcs no-ignore-parent no-ignore-dot no-ignore-global no-ignore-files no-ignore-exclude no-ignore-messages no-messages no-config unrestricted multiline multiline-dotall pcre2 pretty quiet null null-data json vimgrep column no-column heading no-heading trim no-trim stats debug trace crlf binary glob-case-insensitive one-file-system no-unicode passthru byte-offset line-buffered block-buffered mmap no-mmap include-zero no-require-git stop-on-nonmatch max-columns-preview files type-list version help pcre2-version"),
+	valueLong: new Set([...RG_VALUE_LONG].map((flag) => flag.slice(2))),
+	optionalLong: new Set(),
+	noPatternShort: "fhV",
+	noPatternLong: wordSet("file files type-list generate version help pcre2-version"),
+	ambiguousShort: "",
+	ambiguousLong: new Set(),
+};
+
+/**
+ * Indexes of the words of a grep or rg call that are a search pattern: the value of `-e` / `--regexp`, else the first
+ * operand. Undefined when the options are not all known, so nothing is taken for a pattern by guessing.
+ */
+function posixSearchPatterns(syntax: SearchSyntax, args: string[]): Set<number> | undefined {
+	const patterns = new Set<number>();
+	let firstOperand = -1;
+	let operandIsPattern = true;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === "--") { if (firstOperand < 0 && i + 1 < args.length) firstOperand = i + 1; break; }
+		if (a.startsWith("--")) {
+			const eq = a.indexOf("=");
+			const flag = eq >= 0 ? a.slice(2, eq) : a.slice(2);
+			if (syntax.noPatternLong.has(flag)) operandIsPattern = false;
+			if (flag === "regexp") {
+				operandIsPattern = false;
+				if (eq >= 0) patterns.add(i);
+				else if (i + 1 < args.length) patterns.add(++i);
+				else return undefined;
+			} else if (syntax.ambiguousLong.has(flag)) { if (eq < 0) return undefined; }
+			else if (syntax.optionalLong.has(flag)) { /* the value, if any, is in this word */ }
+			else if (syntax.valueLong.has(flag)) { if (eq < 0) i++; }
+			else if (!syntax.boolLong.has(flag) || eq >= 0) return undefined;
+			continue;
+		}
+		if (a.startsWith("-") && a.length > 1) {
+			for (let j = 1; j < a.length; j++) {
+				const ch = a[j];
+				const glued = j + 1 < a.length;
+				if (syntax.noPatternShort.includes(ch)) operandIsPattern = false;
+				if (ch === "e" && syntax.value.includes("e")) {
+					operandIsPattern = false;
+					if (glued) patterns.add(i);
+					else if (i + 1 < args.length) patterns.add(++i);
+					else return undefined;
+					break;
+				}
+				if (syntax.ambiguousShort.includes(ch)) { if (!/^\d+$/.test(a.slice(j + 1))) return undefined; break; }
+				if (syntax.value.includes(ch)) { if (!glued) i++; break; }
+				if (!syntax.bool.includes(ch)) return undefined;
+			}
+			continue;
+		}
+		if (firstOperand < 0) firstOperand = i;
+	}
+	if (operandIsPattern && firstOperand >= 0) patterns.add(firstOperand);
+	return patterns;
+}
+
+/** findstr: `/C:text` is a literal search string; without `/C:` or `/G:` the first word that is not a switch is the pattern. */
+function findstrPatterns(args: string[]): Set<number> | undefined {
+	// findstr also accepts `-` in front of a switch: not modelled.
+	if (args.some((w) => w.startsWith("-"))) return undefined;
+	const patterns = new Set<number>();
+	let explicit = false;
+	args.forEach((w, i) => { if (/^\/c:/i.test(w)) { patterns.add(i); explicit = true; } else if (/^\/g:/i.test(w)) explicit = true; });
+	const first = args.findIndex((w) => !w.startsWith("/"));
+	if (!explicit && first >= 0) patterns.add(first);
+	return patterns;
+}
+
+/** The text with every quoted span replaced by one placeholder character. */
+function unquotedText(text: string): string {
+	let out = "";
+	let quote = "";
+	for (const c of text) {
+		if (quote) { if (c === quote) quote = ""; continue; }
+		if (c === '"' || c === "'") { quote = c; out += "\u0001"; continue; }
+		out += c;
+	}
+	return out;
+}
+
+const SELECT_STRING_SWITCH = wordSet("simplematch casesensitive quiet list noemphasis notmatch allmatches raw");
+const SELECT_STRING_VALUE = wordSet("path literalpath include exclude encoding context culture inputobject");
+
+/**
+ * Select-String: the value of `-Pattern`, else the first positional word. PowerShell binds a quoted `"-Quiet"` as a
+ * value and reads `a, b` as one array, so every parameter name must stand unquoted in the text and no word may carry a comma.
+ */
+function selectStringPatterns(args: string[], text: string): Set<number> | undefined {
+	if (args.some((w) => w.includes(","))) return undefined;
+	const patterns = new Set<number>();
+	const named = new Map<string, number>();
+	let firstPositional = -1;
+	let patternNamed = false;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (!a.startsWith("-") || a.length < 2) { if (firstPositional < 0) firstPositional = i; continue; }
+		named.set(a, (named.get(a) ?? 0) + 1);
+		const name = a.slice(1).toLowerCase();
+		if (name === "pattern") {
+			if (patternNamed || i + 1 >= args.length) return undefined;
+			patternNamed = true;
+			patterns.add(++i);
+		} else if (SELECT_STRING_VALUE.has(name)) i++;
+		else if (!SELECT_STRING_SWITCH.has(name)) return undefined;
+	}
+	// Quoted text cannot stand in for a parameter name.
+	const bare = unquotedText(text);
+	for (const [name, count] of named) {
+		const unquoted = bare.match(new RegExp(`(?<=\\s)${escapeRx(name)}(?=\\s|$)`, "g"))?.length ?? 0;
+		if (unquoted < count) return undefined;
+	}
+	if (!patternNamed && firstPositional >= 0) patterns.add(firstPositional);
+	return patterns;
+}
+
+const SEARCH_PATTERNS: Record<string, (args: string[], text: string) => Set<number> | undefined> = {
+	grep: (args) => posixSearchPatterns(GREP_SYNTAX, args), egrep: (args) => posixSearchPatterns(GREP_SYNTAX, args), fgrep: (args) => posixSearchPatterns(GREP_SYNTAX, args),
+	rg: (args) => posixSearchPatterns(RG_SYNTAX, args),
+	findstr: findstrPatterns,
+	"select-string": selectStringPatterns, sls: selectStringPatterns,
+	// A format string is text for git to print: it names no file and runs nothing.
+	git: (args) => new Set(args.flatMap((w, i) => (/^--(?:format|pretty)=/.test(w) ? [i] : []))),
+};
+
+/**
+ * Indexes of the arguments that are search patterns or format strings, not paths, so the path rules of review mode do not
+ * apply to them (`rg "/api" src`, `grep -n "/v1/" file.ts`, `git log --format=%H`). Both readings of a backslash must agree.
+ * Under PowerShell a word with a comma may be an array whose later items are separate arguments: it stays a path.
+ */
+function patternWords(command: string, args: string[], text: string): Set<number> {
+	const find = Object.prototype.hasOwnProperty.call(SEARCH_PATTERNS, command) ? SEARCH_PATTERNS[command] : undefined;
+	if (!find) return new Set();
+	const literal = find(args, text);
+	if (!literal) return new Set();
+	const posix = args.some((w) => w.includes("\\")) ? find(args.map((w) => w.replace(/\\([\s\S])/g, "$1")), text) : literal;
+	if (!posix) return new Set();
+	const windows = isWindowsShell();
+	return new Set([...literal].filter((i) => posix.has(i) && !(windows && args[i].includes(","))));
+}
+
+type ReadOnlyKind = "plain" | "git";
+
+/** One command (no chaining): which kind of read-only command it is, or undefined when it is not on the list. */
+function readOnlyShellSegment(part: string): ReadOnlyKind | undefined {
+	if (!shellAllowSafe(part) || hasShellRedirect(part)) return undefined;
+	const { words, clean } = shellWords(part);
+	if (!clean || !words.length || /[\\/:]/.test(words[0])) return undefined;
+	const command = words[0].toLowerCase().replace(/\.exe$/, "");
+	const args = words.slice(1);
+	if (args.length === 1 && VERSION_QUERY[command]?.test(args[0])) return "plain";
+	const check = Object.prototype.hasOwnProperty.call(READ_ONLY_COMMANDS, command) ? READ_ONLY_COMMANDS[command] : undefined;
+	if (!check || execOrWriteOption(words)) return undefined;
+	if (!TEXT_ARGS.has(command)) {
+		const patterns = patternWords(command, args, part);
+		if (!args.every((word, i) => patterns.has(i) || reviewArgSafe(word, SLASH_SWITCHES.has(command)))) return undefined;
+	}
+	if (!check(args)) return undefined;
+	return command === "git" ? "git" : "plain";
+}
+
+/** Characters no read-only command needs and a shell may read as a blank or hide from view. */
+const ODD_BLANK = /[^\S \t]|[\u0000-\u0008\u000b-\u001f\u007f\u0085\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff]/;
+
+/**
+ * Review mode for shell: allow only when every command in the line is on the read-only list, with no redirection,
+ * substitution, variable or network path. `gitTrusted` says whether git would use the workspace's own repository from
+ * where the command runs: git executes programs named by the config of whatever repository it finds, so a read-only git
+ * command is only as safe as that config.
+ */
+function reviewShellReadOnly(subject: string, gitTrusted: () => boolean): boolean {
+	if (ODD_BLANK.test(subject)) return false;
+	const parts = splitShellCommands(subject);
+	if (!parts.length) return false;
+	let git = false;
+	for (const part of parts) {
+		const kind = readOnlyShellSegment(part);
+		if (!kind) return false;
+		if (kind === "git") git = true;
+	}
+	return !git || gitTrusted();
+}
+
+/**
+ * Whether git, started in `start`, finds a repository whose config the agent could not have
+ * written silently: the nearest `.git` (a protected path). A directory that itself looks like a bare repository
+ * (HEAD, objects, refs: ordinary file names the edit tools may create) comes first for git and is not trusted.
+ */
+function gitRepositoryTrusted(start: string): boolean {
+	if (currentRemote()) return false; // cannot be checked without a round trip to the host
+	try {
+		let dir = start;
+		if (isNetworkPath(dir)) return false;
+		for (;;) {
+			if (existsSync(nodePath.join(dir, ".git"))) return true;
+			if (existsSync(nodePath.join(dir, "HEAD")) && existsSync(nodePath.join(dir, "objects")) && existsSync(nodePath.join(dir, "refs"))) return false;
+			const parent = nodePath.dirname(dir);
+			if (parent === dir) return true;
+			dir = parent;
+		}
+	} catch { return false; }
+}
+
 /**
  * The command a deny rule should see once the usual spellings of the same program are removed:
  * a leading backslash, env assignments, `command`/`builtin`/`exec`, quotes around the program, its directory and `.exe`.
@@ -725,18 +1192,57 @@ function denyNormalize(value: string): string {
 }
 
 /** Programs that only run another command: a deny rule for the inner command must still see it. */
-const WRAPPER_WORDS = /^(?:env|xargs|nohup|time|nice|sudo|doas|stdbuf|timeout|setsid|ionice|command|builtin|exec|!)$/i;
+const WRAPPER_WORDS = /^(?:env|xargs|nohup|time|nice|sudo|doas|stdbuf|timeout|setsid|ionice|command|builtin|exec|busybox|toybox|wsl|call|start|!)$/i;
+/** Shells that run the text handed to them (`sh -c "..."`, `cmd /c ...`, `powershell -Command ...`). */
+const SHELL_WRAPPERS = /^(?:(?:ba|z|k|da|c|a)?sh|fish|cmd|pwsh|powershell)$/;
+
+/** The command text a shell wrapper would run, when the words are such a call (other wrappers in front are skipped). */
+function wrappedCommands(words: string[]): string[] {
+	let k = 0;
+	while (k < words.length && WRAPPER_WORDS.test(programName(words[k]))) {
+		k++;
+		while (k < words.length && (/^-/.test(words[k]) || /^\w+=/.test(words[k]))) k++;
+	}
+	const shell = programName(words[k] ?? "");
+	if (!SHELL_WRAPPERS.test(shell)) return [];
+	const tail = words.slice(k + 1);
+	const powershell = shell === "pwsh" || shell === "powershell";
+	const out: string[] = [];
+	if (powershell) {
+		const enc = tail.findIndex((w) => /^[-/]e(?:c|n[a-z]*)?$/i.test(w));
+		if (enc >= 0 && tail[enc + 1]) { try { out.push(Buffer.from(tail[enc + 1], "base64").toString("utf16le")); } catch { /* not base64 */ } }
+	}
+	const flag = tail.findIndex((w) => (shell === "cmd" ? /^\/[ck]$/i.test(w) : powershell ? /^[-/]c[a-z]*$/i.test(w) : /^-[A-Za-z]*c$/.test(w)));
+	if (flag >= 0) out.push(tail.slice(flag + 1).join(" "));
+	else if (powershell) {
+		// Without -Command or -File the remaining words are the command; an option may take one value.
+		let i = 0;
+		while (i < tail.length && /^-/.test(tail[i])) i++;
+		out.push(tail.slice(i).join(" "), tail.slice(i + 1).join(" "));
+	}
+	return out.filter((text) => text.trim() !== "");
+}
 
 /**
  * Other spellings of the same command for deny matching: line continuations and runs of blanks collapsed, quotes and
  * backslash escapes inside words dropped (g\it, "git" push), wrapper programs and their option words removed (env, xargs, nohup,
- * time, sudo), and a program's leading global options dropped (git -C dir push). Extra variants can only add denials.
+ * time, sudo, busybox), a program's leading options dropped (git -C dir push, git --no-pager push), PowerShell backtick
+ * and cmd caret escapes dropped (g`it), Unicode blanks read as spaces (PowerShell splits on U+00A0), and the command a
+ * shell wrapper runs (cmd /c, sh -c, powershell -Command or -EncodedCommand). Extra variants can only add denials.
  */
-function denyVariants(value: string): string[] {
-	const joined = value.replace(/\\\r?\n/g, "").replace(/[\t ]+/g, " ").trim();
+function denyVariants(value: string, depth = 0): string[] {
+	const joined = value.replace(/[\\`]\r?\n/g, "").replace(/[\s\u0085]+/g, " ").trim();
 	const bare = joined.replace(/["']/g, "").replace(/\\(?=[A-Za-z])/g, "");
-	const out = new Set<string>([joined, bare]);
-	for (const base of [joined, bare]) {
+	const unescaped = bare.replace(/[`^]/g, "");
+	const out = new Set<string>([joined, bare, unescaped]);
+	if (depth < 3) {
+		for (const text of new Set([joined, joined.replace(/[`^]/g, "")])) {
+			for (const inner of wrappedCommands(shellWords(text).words)) {
+				for (const part of new Set([inner, ...splitShellCommands(inner)])) for (const variant of denyVariants(part, depth + 1)) out.add(variant);
+			}
+		}
+	}
+	for (const base of [joined, bare, unescaped]) {
 		let words = base.split(" ").filter(Boolean);
 		for (let guard = 0; guard < 6 && words.length; guard++) {
 			const first = words[0].replace(/^.*[\/]/, "").replace(/\.exe$/i, "");
@@ -753,11 +1259,54 @@ function denyVariants(value: string): string[] {
 			}
 			out.add([program, ...kept].join(" "));
 		}
+		// Options between the program and its subcommand: all dropped, then dropped with one value each.
+		if (words.length > 1 && /^-/.test(words[1])) {
+			let i = 1;
+			while (i < words.length && /^-/.test(words[i])) i++;
+			out.add([words[0], ...words.slice(i)].join(" "));
+			let j = 1;
+			while (j < words.length && /^-/.test(words[j])) j += words[j].includes("=") ? 1 : 2;
+			if (j < words.length) out.add([words[0], ...words.slice(j)].join(" "));
+			if (programName(words[0]) === "git") {
+				const { sub, rest } = gitShape(words.slice(1));
+				if (sub !== undefined) out.add([words[0], sub, ...rest].join(" "));
+			}
+		}
 	}
 	return [...out];
 }
 
-function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: string, prefixOk: boolean, canonical?: string): ApprovalDecision {
+/**
+ * The directories a shell call may start in. `working_directory` decides when given (the outside-workspace rule judges
+ * it). Otherwise a Shell call starts where its session's last `cd` left it: the workspace root, or one of `shellCwds`.
+ */
+function shellStartDirs(toolName: string, input: any, root: string, context: ApprovalContext | undefined): { dirs: string[]; remembered: string[] } {
+	const explicit = normalizePathInput(String(input?.working_directory ?? ""));
+	if (explicit) return { dirs: [nodePath.resolve(root, explicit)], remembered: [] };
+	const base = nodePath.resolve(root);
+	const remembered: string[] = [];
+	if (toolName === "Shell") {
+		for (const cwd of context?.shellCwds ?? []) {
+			const dir = cwd ? nodePath.resolve(root, cwd) : base;
+			if (dir !== base && !remembered.includes(dir)) remembered.push(dir);
+		}
+	}
+	return { dirs: [base, ...remembered], remembered };
+}
+
+function shellPlace(toolName: string, input: any, root: string | undefined, context: ApprovalContext | undefined): ShellPlace {
+	if (!root) return ANYWHERE; // no workspace to compare with: nothing the edit tools could have prepared
+	let places: ReturnType<typeof shellStartDirs> | undefined;
+	const start = () => (places ??= shellStartDirs(toolName, input, root, context));
+	let trusted: boolean | undefined;
+	let inside: boolean | undefined;
+	return {
+		gitTrusted: () => (trusted ??= start().dirs.every(gitRepositoryTrusted)),
+		insideWorkspace: () => (inside ??= start().remembered.every((dir) => { try { return !isOutsideWorkspace(dir, root); } catch { return false; } })),
+	};
+}
+
+function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: string, prefixOk: boolean, canonical?: string, place: ShellPlace = ANYWHERE): ApprovalDecision {
 	const matcher = (value: string) => (pattern: string) => {
 		if (type !== "shell" || pattern.includes("*")) return matchPattern(pattern, value, prefixOk, type);
 		const prefix = pattern.trim().toLowerCase();
@@ -767,13 +1316,19 @@ function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: strin
 	const normalized = type === "shell" ? denyNormalize(subject) : undefined;
 	if ((r.denylist ?? []).some((p) => matcher(subject)(p) || (canonical !== undefined && matcher(canonical)(p)) || (normalized !== undefined && matcher(normalized)(p)) || (type === "shell" && denyVariants(subject).some((variant) => matcher(variant)(p) || matcher(denyNormalize(variant))(p))))) return "deny";
 	// A command prefix can't vouch for where a redirection reads or writes, nor for comments, line breaks or groups.
-	if ((r.allowlist ?? []).some(matcher(canonical ?? subject)) && !(type === "shell" && (hasShellRedirect(subject) || !shellAllowSafe(subject)))) return "allow";
+	// Nor for an option that makes the program write a file or run another one, or an operand inside a protected folder:
+	// only a rule that spells out the whole command covers those.
+	const spelledOut = type === "shell" && (r.allowlist ?? []).some((p) => !p.includes("*") && p.trim().toLowerCase() === subject.trim().toLowerCase());
+	if ((r.allowlist ?? []).some(matcher(canonical ?? subject)) && !(type === "shell" && (hasShellRedirect(subject) || !shellAllowSafe(subject) || (!spelledOut && allowRuleEscapes(subject))))) return "allow";
 
 	// Files that git, the editor or OpenCursor itself execute or trust: never silently writable, whatever the mode.
 	if ((type === "edits" || type === "delete") && (matchesPath(PROTECTED_EDIT, subject) || (canonical !== undefined && matchesPath(PROTECTED_EDIT, canonical)))) return r.mode === "deny" ? "deny" : "ask";
 	const mode: ApprovalMode = r.mode ?? "ask";
 	if (mode === "allow") return "allow";
 	if (mode === "deny") return "deny";
+	// Shell: an allow-list of read-only commands; the risky patterns stay as a second reason to ask.
+	// A remembered directory outside the workspace: relative paths no longer stay inside it, so nothing is read-only by its text.
+	if (mode === "review" && type === "shell") return looksRisky(type, subject) || !reviewShellReadOnly(subject, place.gitTrusted) || !place.insideWorkspace() ? "ask" : "allow";
 	if (mode === "review") return looksRisky(type, subject) || (canonical !== undefined && looksRisky(type, canonical)) ? "ask" : "allow";
 	return "ask";
 }
@@ -830,12 +1385,13 @@ function ruleFor(policy: ApprovalPolicy, type: ApprovalActionType): ApprovalRule
 	return { ...r, mode: fullAccess ? "allow" : "ask" };
 }
 
-function decideAll(r: ApprovalRule, type: ApprovalActionType, toolName: string, input: any, root: string | undefined): Array<{ subject: string; decision: ApprovalDecision }> {
+function decideAll(r: ApprovalRule, type: ApprovalActionType, toolName: string, input: any, root: string | undefined, context?: ApprovalContext): Array<{ subject: string; decision: ApprovalDecision }> {
 	const prefixOk = type === "shell" || type === "mcp" || type === "web";
 	const canonicalize = (type === "edits" || type === "delete") && !!root;
+	const place = type === "shell" ? shellPlace(toolName, input, root, context) : ANYWHERE;
 	return subjectsFor(type, toolName, input).map((subject) => ({
 		subject,
-		decision: decideSubject(r, type, subject, prefixOk, canonicalize ? canonicalSubject(subject, root!) : undefined),
+		decision: decideSubject(r, type, subject, prefixOk, canonicalize ? canonicalSubject(subject, root!) : undefined, place),
 	}));
 }
 
@@ -867,14 +1423,14 @@ function isInsideAppData(p: string, root: string | undefined): boolean {
 	} catch { return false; }
 }
 
-export function evaluateApproval(policy: ApprovalPolicy, toolName: string, input: any, workspaceRoot?: string): ApprovalDecision {
+export function evaluateApproval(policy: ApprovalPolicy, toolName: string, input: any, workspaceRoot?: string, context?: ApprovalContext): ApprovalDecision {
 	let decision: ApprovalDecision = "allow";
 	const types = actionTypesForCall(toolName, input, workspaceRoot);
 	// Writing or deleting inside OpenCursor's own data folders always asks, even in Full access (a denial still wins below).
 	if ((types.includes("edits") || types.includes("delete")) && pathsForCall(toolName, input, workspaceRoot).some((p) => isInsideAppData(p, workspaceRoot))) decision = "ask";
 	for (const type of types) {
 		const r = ruleFor(policy, type);
-		for (const { decision: d } of decideAll(r, type, toolName, input, workspaceRoot)) {
+		for (const { decision: d } of decideAll(r, type, toolName, input, workspaceRoot, context)) {
 			if (d === "deny") return "deny";
 			if (d === "ask") decision = "ask";
 		}
@@ -905,13 +1461,13 @@ export function evaluateApproval(policy: ApprovalPolicy, toolName: string, input
 }
 
 /** The subject that triggered any denial. */
-export function deniedSubject(policy: ApprovalPolicy, toolName: string, input: any, workspaceRoot?: string): string | undefined {
+export function deniedSubject(policy: ApprovalPolicy, toolName: string, input: any, workspaceRoot?: string, context?: ApprovalContext): string | undefined {
 	for (const type of actionTypesForCall(toolName, input, workspaceRoot)) {
 		const r = ruleFor(policy, type);
 		// Report the subject a deny rule matched, not one that only fell through to a "deny" mode.
-		const explicit = decideAll({ ...r, mode: "allow", allowlist: [] }, type, toolName, input, workspaceRoot).find((s) => s.decision === "deny");
+		const explicit = decideAll({ ...r, mode: "allow", allowlist: [] }, type, toolName, input, workspaceRoot, context).find((s) => s.decision === "deny");
 		if (explicit) return explicit.subject;
-		const hit = decideAll(r, type, toolName, input, workspaceRoot).find((s) => s.decision === "deny");
+		const hit = decideAll(r, type, toolName, input, workspaceRoot, context).find((s) => s.decision === "deny");
 		if (hit) return hit.subject;
 	}
 	return undefined;

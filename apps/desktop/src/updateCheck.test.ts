@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { UpdateChecker, compareVersions, parseUpdateMetadata, updateFor, type UpdateContext } from "./updateCheck";
+import { UpdateChecker, compareVersions, parseUpdateMetadata, releaseUrl, updateFor, type UpdateContext } from "./updateCheck";
 
 const REL = "https://github.com/PawanOsman/OpenCursor/releases";
 const entry = (file: string) => ({ file, url: `${REL}/download/0.3.0/${file}`, sha256: "a".repeat(64), size: 1234 });
@@ -57,6 +57,30 @@ describe("parseUpdateMetadata", () => {
     const meta = parseUpdateMetadata(JSON.stringify(raw))!;
     expect(meta.downloads).toEqual({});
     expect(meta.notesUrl).toBeUndefined();
+  });
+  it("checks the address the browser would open, not the text of the link", () => {
+    for (const link of [
+      "https://github.com/PawanOsman/OpenCursor/releases/../../../evil/repo/releases/download/v1/x.exe",
+      "https://github.com/PawanOsman/OpenCursor/releases/%2e%2e/%2E%2E/%2e%2e/evil/repo/releases/download/v1/x.exe",
+      "https://github.com/PawanOsman/OpenCursor/releases/..\\..\\..\\evil\\repo\\x.exe",
+      "https://github.com/PawanOsman/OpenCursor/releases/download/..%2f..%2f..%2f..%2fevil/x.exe",
+      "https://github.com/PawanOsman/OpenCursor/releases/./../x",
+      "https://github.com/PawanOsman/OpenCursor/releases",
+      "https://github.com/PawanOsman/OpenCursorX/releases/tag/1",
+      "https://user:pw@github.com/PawanOsman/OpenCursor/releases/tag/1",
+      "https://user@github.com/PawanOsman/OpenCursor/releases/tag/1",
+      "https://github.com:8443/PawanOsman/OpenCursor/releases/tag/1",
+      "https://github.com.evil.example/PawanOsman/OpenCursor/releases/tag/1",
+      "https://github.com@evil.example/PawanOsman/OpenCursor/releases/tag/1",
+      "http://github.com/PawanOsman/OpenCursor/releases/tag/1",
+      "javascript:alert(1)//github.com/PawanOsman/OpenCursor/releases/", "", 5, null,
+    ]) expect(releaseUrl(link), String(link)).toBeUndefined();
+    expect(releaseUrl(`${REL}/download/0.3.0/OpenCursor-0.3.0-Setup.exe`)).toBe(`${REL}/download/0.3.0/OpenCursor-0.3.0-Setup.exe`);
+    expect(releaseUrl(`${REL}/download/0.3.0/../0.3.1/x.exe`)).toBe(`${REL}/download/0.3.1/x.exe`);
+    expect(releaseUrl(`${REL}/tag/0.3.0?x=1#notes`)).toBe(`${REL}/tag/0.3.0?x=1#notes`);
+    const raw = JSON.parse(metadata());
+    raw.desktop.downloads["win32-x64"].installer.url = "https://github.com/PawanOsman/OpenCursor/releases/../../../evil/repo/releases/download/v1/x.exe";
+    expect(parseUpdateMetadata(JSON.stringify(raw))!.downloads["win32-x64"]).toBeUndefined();
   });
   it("ignores other sections of the file", () => {
     const raw = JSON.parse(metadata());

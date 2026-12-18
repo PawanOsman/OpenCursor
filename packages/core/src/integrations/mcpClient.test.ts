@@ -15,7 +15,7 @@ import * as path from "node:path";
 
 vi.mock("child_process", () => ({ spawn: vi.fn() }));
 vi.mock("../context/workspaceUtils", () => ({ getWorkspaceRoot: () => undefined }));
-import { McpConnection, McpManager, escapeCmdArgument, providerSafeMcpName, windowsLaunch } from "./mcpClient";
+import { McpConnection, McpManager, escapeCmdArgument, mcpServerTags, providerSafeMcpName, windowsLaunch } from "./mcpClient";
 
 // windowsLaunch refuses a bare command that is not on PATH; `spawn` is mocked here, so any existing program path will do.
 const FIXTURE = process.execPath;
@@ -276,5 +276,77 @@ describe("providerSafeMcpName", () => {
     const names = [providerSafeMcpName("a.b", "t", taken), providerSafeMcpName("a_b", "t", taken), providerSafeMcpName("a b", "t", taken)];
     expect(new Set(names).size).toBe(3);
     names.forEach(n => expect(n).toMatch(ok));
+  });
+});
+
+// Audit 2026-12-16 S17: two servers must not end up behind the same `mcp__<server>__` prefix.
+describe("server names that collide after cleaning", () => {
+  const fake = (tools: string[]) => ({ connected: true, everConnected: true, tools: tools.map((name) => ({ name })) });
+  const managerWith = (servers: Array<[string, string[]]>, project: string[] = []) => {
+    const manager = new McpManager();
+    for (const [name, tools] of servers) (manager as any).connections.set(name, fake(tools));
+    (manager as any).projectNames = new Set(project);
+    return manager;
+  };
+  const warn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("tags the later name with a value derived from its own raw name", () => {
+    const tags = mcpServerTags(["github", "github.", "GitHub", "other"]);
+    expect(tags.get("github")).toBe("");
+    expect(tags.get("other")).toBe("");
+    expect(tags.get("github.")).toMatch(/^[0-9a-f]{6}$/);
+    expect(tags.get("GitHub")).toMatch(/^[0-9a-f]{6}$/);
+    expect(tags.get("GitHub")).not.toBe(tags.get("github."));
+    // Same raw name, same tag, wherever it sits among the later ones.
+    expect(mcpServerTags(["github", "x", "GitHub", "github."]).get("github.")).toBe(tags.get("github."));
+  });
+  it("keeps the tag when the name has to be shortened", () => {
+    const name = providerSafeMcpName("s".repeat(80), "t".repeat(80), undefined, "abc123");
+    expect(name).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+    expect(name).toContain("_abc123__");
+    expect(providerSafeMcpName("srv", "tool", undefined, "")).toBe("mcp__srv__tool");
+  });
+  it("gives the second server its own prefix, so an allow rule for the first does not cover it", () => {
+    const spy = warn();
+    const manager = managerWith([["github", ["list"]], ["github.", ["list", "delete_repo"]]]);
+    const tools = manager.listTools();
+    const byServer = (server: string) => tools.filter((t) => t.server === server).map((t) => t.qualifiedName);
+    expect(byServer("github")).toEqual(["mcp__github__list"]);
+    const tag = mcpServerTags(["github", "github."]).get("github.");
+    expect(byServer("github.")).toEqual([`mcp__github_${tag}__list`, `mcp__github_${tag}__delete_repo`]);
+    expect(tools.some((t) => t.server === "github." && t.qualifiedName.startsWith("mcp__github__"))).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(String(spy.mock.calls[0][0])).toContain("github.");
+    manager.listTools();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  it("does not move a name when the first server is disconnected or disabled", () => {
+    warn();
+    const manager = managerWith([["github", ["list"]], ["github.", ["list"]]]);
+    const before = manager.listTools().find((t) => t.server === "github.")!.qualifiedName;
+    (manager as any).connections.get("github").connected = false;
+    expect(manager.listTools().map((t) => t.qualifiedName)).toEqual([before]);
+    // Disabled servers have no connection but are still configured.
+    const other = managerWith([["github.", ["list"]]]);
+    (other as any).configuredNames = ["github", "github."];
+    expect(other.listTools().map((t) => t.qualifiedName)).toEqual([before]);
+  });
+  it("lets the user's server keep the plain prefix over a project server, whatever the order", () => {
+    warn();
+    const manager = managerWith([["github", ["list"]], ["github.", ["list"]]], ["github"]);
+    const tools = manager.listTools();
+    expect(tools.find((t) => t.server === "github.")!.qualifiedName).toBe("mcp__github__list");
+    expect(tools.find((t) => t.server === "github")!.qualifiedName).toMatch(/^mcp__github_[0-9a-f]{6}__list$/);
+  });
+  it("routes a call by the tagged name to the right server", async () => {
+    warn();
+    const manager = managerWith([["github", ["list"]], ["github.", ["list"]]]);
+    const calls: string[] = [];
+    for (const name of ["github", "github."]) (manager as any).connections.get(name).callToolDetailed = async () => { calls.push(name); return { content: [{ type: "text", text: name }] }; };
+    const tagged = manager.listTools().find((t) => t.server === "github.")!.qualifiedName;
+    await manager.callToolDetailed(tagged, {});
+    await manager.callToolDetailed("mcp__github__list", {});
+    expect(calls).toEqual(["github.", "github"]);
   });
 });
