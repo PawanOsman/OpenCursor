@@ -17,7 +17,7 @@ import { hardwareAccelerationEnabled } from "./startupPrefs";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import * as fs from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { frameUrlMatchesFile } from "./senderCheck";
 import type * as Host from "@opencursor/host";
@@ -88,6 +88,7 @@ import { showUnlockWindow } from "./portable/unlockWindow";
 import { setPortableKeysHost } from "@opencursor/core/shared/portableKeysHost";
 import { remoteViewOf, TAKEOVER_CHANNEL, VIEW_STATE_CHANNEL, ViewRouter } from "./web/viewRouter";
 import { READY_CHANNEL } from "./startupChannels";
+import { watchLoopStalls } from "./loopStall";
 import { RemoteAccess } from "./web/remoteAccess";
 import { browseFolders } from "./web/folderBrowser";
 import { setRemoteAccessHost } from "@opencursor/core/shared/remoteAccessHost";
@@ -120,6 +121,22 @@ const debugSwitch = app.isPackaged ? forbiddenDebugSwitch(process.argv) : undefi
 if (debugSwitch) { console.error(`OpenCursor Desktop does not start with ${debugSwitch.split("=")[0]}.`); app.exit(1); process.exit(1); }
 let starting = true;
 installProcessGuards(process, { log: message => { console.error(message); try { logError("desktop.process", message); } catch { /* log not ready */ } }, starting: () => starting, showError: showFatal, exit: code => app.exit(code) });
+// Every stall of this thread over 200 ms is logged, and a smoke run prints them, so "the window froze" has a number behind it.
+const stalls = watchLoopStalls({ intervalMs: process.env.OPENCURSOR_STALL_METER === "0" ? 3_600_000 : 50, onStall: ms => { if (smoke || process.env.OPENCURSOR_STALL_LOG) console.log("DESKTOP_STALL", ms); try { logError("desktop.stall", `main thread blocked for ${ms} ms`); } catch { /* log not ready */ } } });
+if (smoke) process.once("exit", () => console.log("DESKTOP_STALLS", JSON.stringify({ count: stalls.count(), maxMs: stalls.max(), totalMs: stalls.total() })));
+// Development aid: OPENCURSOR_MAIN_PROFILE=<file> records a CPU profile of this process and writes it on exit (open it in DevTools,
+// or read the "DESKTOP_STALL" lines beside it). Never in a packaged app.
+if (!app.isPackaged && process.env.OPENCURSOR_MAIN_PROFILE) {
+  const target = process.env.OPENCURSOR_MAIN_PROFILE;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const inspector = require("node:inspector") as typeof import("node:inspector");
+  const session = new inspector.Session();
+  session.connect();
+  session.post("Profiler.enable");
+  session.post("Profiler.setSamplingInterval", { interval: 1000 });
+  session.post("Profiler.start");
+  process.once("exit", () => session.post("Profiler.stop", (_error, result) => { try { writeFileSync(target, JSON.stringify(result.profile)); } catch { /* best effort */ } }));
+}
 // A smoke run must render even when another window covers it (or the screen is off): Chromium otherwise stops painting occluded windows and
 // freezes CSS animations, which made screenshots show half-faded dialogs.
 if (smoke) { app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion"); app.commandLine.appendSwitch("disable-renderer-backgrounding"); app.commandLine.appendSwitch("disable-backgrounding-occluded-windows"); }

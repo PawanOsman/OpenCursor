@@ -141,13 +141,25 @@ export async function runDesktopSmoke(win: BrowserWindow, screenshots: string | 
 export interface SettingsSmokeResult { settings: boolean; modal: boolean }
 
 /** The settings dialog: opens from the gear, Ctrl+, and the desktop API; one window only; Esc restores focus. */
+/**
+ * Run a script in a frame that may be going away (the settings frame is removed when its dialog closes). Electron never answers a
+ * call into a frame disposed mid-call, so a poll must not wait on it: no answer within `ms` rejects, which pollers read as "not yet".
+ */
+function inFrame<T = unknown>(frame: { executeJavaScript(code: string): Promise<unknown> } | undefined, code: string, ms = 2000): Promise<T | undefined> {
+  if (!frame) return Promise.resolve(undefined);
+  return new Promise<T | undefined>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The frame did not answer")), ms);
+    frame.executeJavaScript(code).then(value => { clearTimeout(timer); resolve(value as T); }, error => { clearTimeout(timer); reject(error); });
+  });
+}
+
 export async function runSettingsSmoke(win: BrowserWindow, screenshots: string | undefined): Promise<SettingsSmokeResult> {
   const run = <T>(body: string): Promise<T> => win.webContents.executeJavaScript(`(async () => { ${HELPERS}\n${body}\n})()`);
   const dialog = `'[role="dialog"][aria-label="Settings"]'`;
   const frameText = async (): Promise<string> => {
     const frame = win.webContents.mainFrame.frames.find(item => item.url.endsWith("settings.html"));
     if (!frame) return "";
-    try { return String(await frame.executeJavaScript("document.body.innerText")); } catch { return ""; }
+    try { return String(await inFrame(frame, "document.body.innerText")); } catch { return ""; }
   };
   const waitFrame = async (needle: string): Promise<string> => {
     for (let waited = 0; waited < 15000; waited += 200) {
@@ -201,7 +213,7 @@ export async function runSettingsSmoke(win: BrowserWindow, screenshots: string |
   await run(`await window.desktop.settings.open("general");`);
   await run(`await until(() => document.querySelector(${dialog} + ' iframe'));`);
   await waitFrame("Defaults for new chats");
-  const buttonText = async (): Promise<string> => { try { return String(await settingsFrame()?.executeJavaScript(`document.querySelector("button.btn-save")?.textContent?.trim() ?? ""`) ?? ""); } catch { return ""; } };
+  const buttonText = async (): Promise<string> => { try { return String(await inFrame(settingsFrame(), `document.querySelector("button.btn-save")?.textContent?.trim() ?? ""`, 500) ?? ""); } catch { return ""; } };
   await settingsFrame()?.executeJavaScript(`document.querySelector("button.btn-save").click()`);
   const seen: string[] = [];
   for (let waited = 0; waited < 6000; waited += 40) {
@@ -297,13 +309,13 @@ export async function runPromptSmoke(win: BrowserWindow, hooks: PromptSmokeHooks
   await run(`document.querySelector('[data-dk="settings"]').click(); await until(() => document.querySelector(${settingsDialog} + ' iframe'));`);
   const frame = () => win.webContents.mainFrame.frames.find(item => item.url.endsWith("settings.html"));
   for (let waited = 0; waited < 15000; waited += 200) {
-    try { if (String(await frame()?.executeJavaScript("document.body.innerText")).includes("Providers")) break; } catch { /* still loading */ }
+    try { if (String(await inFrame(frame(), "document.body.innerText")).includes("Providers")) break; } catch { /* still loading */ }
     await new Promise(resolve => setTimeout(resolve, 200));
   }
   const inSettings = hooks.settingsInput();
   let seen = false;
   for (let waited = 0; waited < 8000 && !seen; waited += 100) {
-    try { seen = !!await frame()?.executeJavaScript(`!!document.querySelector('[role="dialog"].host-prompt input')`); } catch { /* retry */ }
+    try { seen = !!await inFrame(frame(), `!!document.querySelector('[role="dialog"].host-prompt input')`); } catch { /* retry */ }
     if (!seen) await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (!seen) throw new Error("The Settings page did not show the question");
