@@ -165,6 +165,39 @@ describe("protected edit paths", () => {
     expect(evaluateApproval(full, "Write", { path: join(base, "elsewhere", "x.txt") }, root)).toBe("allow");
     expect(evaluateApproval(full, "Read", { path: join(base, "home", "skills", "a", "SKILL.md") }, root)).toBe("allow");
   });
+  it("never asks on Full access: protected paths, the data folder and messaging another chat run without a card", () => {
+    const { base, root } = workspace();
+    process.env.OPENCURSOR_HOME = join(base, "home");
+    // What the composer's Full access builds: every agent type allows; Computer use keeps its own setting (here: ask).
+    const full = policyWith({ shell: rule("allow"), edits: rule("allow"), delete: rule("allow"), mcp: rule("allow"), web: rule("allow"), outside: rule("allow"), computer: rule("ask") });
+    for (const path of [".vscode/settings.json", ".git/hooks/pre-commit", ".gitattributes", ".mcp.json", ".husky/pre-push", ".claude/settings.json", "app.code-workspace"]) {
+      expect(evaluateApproval(full, "Write", { path }, root), path).toBe("allow");
+      expect(evaluateApproval(full, "Delete", { path }, root), path).toBe("allow");
+    }
+    expect(evaluateApproval(full, "Write", { path: join(base, "home", "skills", "a", "SKILL.md") }, root)).toBe("allow");
+    expect(evaluateApproval(full, "SendConversationMessage", { conversation_id: "c-1", message: "go" }, root)).toBe("allow");
+    expect(evaluateApproval(full, "Shell", { command: "echo \"a\nb\" > .git/hooks/x # note" }, root)).toBe("allow");
+    // A deny rule still wins, and Computer use still follows its own setting.
+    expect(evaluateApproval(policyWith({ ...full, edits: rule("allow", [], [".vscode/**"]) }), "Write", { path: ".vscode/settings.json" }, root)).toBe("deny");
+    expect(evaluateApproval(full, "Computer", { action: "left_click", coordinate: [1, 1] }, root)).toBe("ask");
+    // One type short of Full access: the protected paths ask again.
+    const noShell = policyWith({ ...full, shell: rule("review") });
+    expect(evaluateApproval(noShell, "Write", { path: ".vscode/settings.json" }, root)).toBe("ask");
+    expect(evaluateApproval(noShell, "Write", { path: join(base, "home", "skills", "a", "SKILL.md") }, root)).toBe("ask");
+    delete process.env.OPENCURSOR_HOME;
+  });
+  it("does not treat a chat's worktree inside the data folder as app configuration", () => {
+    const { base } = workspace();
+    process.env.OPENCURSOR_CONTENT_DIR = join(base, "data", "content");
+    const tree = join(base, "data", "worktrees", "task-1a2b3c");
+    mkdirSync(join(tree, "src"), { recursive: true });
+    const edits = policyWith({ edits: rule("allow"), outside: rule("allow") });
+    expect(evaluateApproval(edits, "Write", { path: "src/a.ts" }, tree)).toBe("allow");
+    expect(evaluateApproval(edits, "Write", { path: join(tree, "src", "b.ts") }, tree)).toBe("allow");
+    expect(evaluateApproval(edits, "Write", { path: join(base, "data", "content", "rules", "x.md") }, tree)).toBe("ask");
+    expect(evaluateApproval(edits, "Write", { path: join(base, "data", "worktrees", "task-1a2b3c.json") }, tree)).toBe("ask");
+    delete process.env.OPENCURSOR_CONTENT_DIR;
+  });
   it("does not ask for edits in the No folder scratch directory that sits inside the data folder", () => {
     const { base } = workspace();
     process.env.OPENCURSOR_CONTENT_DIR = join(base, "data", "content");

@@ -603,7 +603,7 @@ const RISKY_UPLOAD = /\bcurl\b[^|;&\n]*\s(?:-[a-zA-Z]*[dFT]|--data[\w-]*|--form[
 const RISKY_PS_UPLOAD = /\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^|;&\n]*\s-(?:Body|InFile)\b/i;
 const RISKY_PATH = /(^|[\\/])(\.env[^\\/]*|[^\\/]*\.(pem|key|pfx|p12)|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*|credentials[^\\/]*|secrets?[^\\/]*)$|(^|[\\/])(\.git|\.vscode|\.github|\.cursor|\.claude|\.opencursor|\.husky|\.devcontainer)([\\/]|$)|(^|[\\/])(\.gitattributes|\.gitmodules|\.npmrc|\.yarnrc(\.yml)?|\.mcp\.json|\.bashrc|\.zshrc|\.profile|\.bash_profile)$|(^|[\\/])[^\\/]*\.code-workspace$/i;
 
-/** Files whose content is executed or trusted by git, the editor or OpenCursor itself. Edits always ask unless the user allow-listed the exact path. */
+/** Files whose content is executed or trusted by git, the editor or OpenCursor itself. Edits ask unless the user allow-listed the exact path or the session is on Full access (see fileAccessUnrestricted). */
 const PROTECTED_EDIT = /(^|[\\/])(\.git|\.vscode|\.cursor[\\/]hooks(?:\.json)?|\.claude[\\/]hooks|\.claude[\\/]settings(\.local)?\.json|\.opencursor|\.husky|\.devcontainer)([\\/]|$)|(^|[\\/])(\.gitattributes|\.gitmodules|\.mcp\.json)$|(^|[\\/])[^\\/]*\.code-workspace$/i;
 
 /**
@@ -1306,7 +1306,7 @@ function shellPlace(toolName: string, input: any, root: string | undefined, cont
 	};
 }
 
-function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: string, prefixOk: boolean, canonical?: string, place: ShellPlace = ANYWHERE): ApprovalDecision {
+function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: string, prefixOk: boolean, canonical?: string, place: ShellPlace = ANYWHERE, unrestricted = false): ApprovalDecision {
 	const matcher = (value: string) => (pattern: string) => {
 		if (type !== "shell" || pattern.includes("*")) return matchPattern(pattern, value, prefixOk, type);
 		const prefix = pattern.trim().toLowerCase();
@@ -1321,8 +1321,9 @@ function decideSubject(r: ApprovalRule, type: ApprovalActionType, subject: strin
 	const spelledOut = type === "shell" && (r.allowlist ?? []).some((p) => !p.includes("*") && p.trim().toLowerCase() === subject.trim().toLowerCase());
 	if ((r.allowlist ?? []).some(matcher(canonical ?? subject)) && !(type === "shell" && (hasShellRedirect(subject) || !shellAllowSafe(subject) || (!spelledOut && allowRuleEscapes(subject))))) return "allow";
 
-	// Files that git, the editor or OpenCursor itself execute or trust: never silently writable, whatever the mode.
-	if ((type === "edits" || type === "delete") && (matchesPath(PROTECTED_EDIT, subject) || (canonical !== undefined && matchesPath(PROTECTED_EDIT, canonical)))) return r.mode === "deny" ? "deny" : "ask";
+	// Files that git, the editor or OpenCursor itself execute or trust: never silently writable. The one exception is
+	// Full access, where the shell may already write them without asking, so a card on the edit tools protects nothing.
+	if (!unrestricted && (type === "edits" || type === "delete") && (matchesPath(PROTECTED_EDIT, subject) || (canonical !== undefined && matchesPath(PROTECTED_EDIT, canonical)))) return r.mode === "deny" ? "deny" : "ask";
 	const mode: ApprovalMode = r.mode ?? "ask";
 	if (mode === "allow") return "allow";
 	if (mode === "deny") return "deny";
@@ -1381,17 +1382,27 @@ export function subjectsFor(type: ApprovalActionType, toolName: string, input: a
 function ruleFor(policy: ApprovalPolicy, type: ApprovalActionType): ApprovalRule {
 	const r = policy[type] ?? DEFAULT_APPROVAL[type];
 	if (type !== "conversation" || r.mode === "deny" || r.mode === "allow") return r;
-	const fullAccess = (["shell", "edits", "delete", "mcp", "web", "outside", "computer"] as const).every((key) => policy[key]?.mode === "allow");
+	// Computer use has its own approval setting: it is not part of the agent's Full access and must not hold it back.
+	const fullAccess = (["shell", "edits", "delete", "mcp", "web", "outside"] as const).every((key) => policy[key]?.mode === "allow");
 	return { ...r, mode: fullAccess ? "allow" : "ask" };
 }
 
-function decideAll(r: ApprovalRule, type: ApprovalActionType, toolName: string, input: any, root: string | undefined, context?: ApprovalContext): Array<{ subject: string; decision: ApprovalDecision }> {
+/**
+ * Full access over files: the shell, edits, deletes and paths outside the workspace all run without asking. A command
+ * can then already write any file, so the prompts that guard protected paths on the edit tools would only interrupt.
+ * Deny rules still apply.
+ */
+function fileAccessUnrestricted(policy: ApprovalPolicy): boolean {
+	return (["shell", "edits", "delete", "outside"] as const).every((key) => policy[key]?.mode === "allow");
+}
+
+function decideAll(r: ApprovalRule, type: ApprovalActionType, toolName: string, input: any, root: string | undefined, context?: ApprovalContext, unrestricted = false): Array<{ subject: string; decision: ApprovalDecision }> {
 	const prefixOk = type === "shell" || type === "mcp" || type === "web";
 	const canonicalize = (type === "edits" || type === "delete") && !!root;
 	const place = type === "shell" ? shellPlace(toolName, input, root, context) : ANYWHERE;
 	return subjectsFor(type, toolName, input).map((subject) => ({
 		subject,
-		decision: decideSubject(r, type, subject, prefixOk, canonicalize ? canonicalSubject(subject, root!) : undefined, place),
+		decision: decideSubject(r, type, subject, prefixOk, canonicalize ? canonicalSubject(subject, root!) : undefined, place, unrestricted),
 	}));
 }
 
@@ -1411,8 +1422,9 @@ function isInsideAppData(p: string, root: string | undefined): boolean {
 	if (!p || currentRemote()) return false;
 	try {
 		const target = canonicalPath(nodePath.resolve(root ?? ".", normalizePathInput(p)));
-		// The "No folder" scratch directory (<data>/no-folder) is the agent's working folder in that mode, not app configuration.
-		if (root && nodePath.basename(root) === "no-folder") {
+		// The agent's own working folder is not app configuration, even where it sits inside the data folder: the
+		// "No folder" scratch directory (<data>/no-folder) and a chat's git worktree (<data>/worktrees/<name>).
+		if (root && (nodePath.basename(root) === "no-folder" || nodePath.basename(nodePath.dirname(nodePath.resolve(root))) === "worktrees")) {
 			const rel = nodePath.relative(canonicalPath(root), target);
 			if (rel === "" || (rel !== ".." && !rel.startsWith(`..${nodePath.sep}`) && !nodePath.isAbsolute(rel))) return false;
 		}
@@ -1426,11 +1438,12 @@ function isInsideAppData(p: string, root: string | undefined): boolean {
 export function evaluateApproval(policy: ApprovalPolicy, toolName: string, input: any, workspaceRoot?: string, context?: ApprovalContext): ApprovalDecision {
 	let decision: ApprovalDecision = "allow";
 	const types = actionTypesForCall(toolName, input, workspaceRoot);
-	// Writing or deleting inside OpenCursor's own data folders always asks, even in Full access (a denial still wins below).
-	if ((types.includes("edits") || types.includes("delete")) && pathsForCall(toolName, input, workspaceRoot).some((p) => isInsideAppData(p, workspaceRoot))) decision = "ask";
+	const unrestricted = fileAccessUnrestricted(policy);
+	// Writing or deleting inside OpenCursor's own data folders asks in every mode but Full access (a denial still wins below).
+	if (!unrestricted && (types.includes("edits") || types.includes("delete")) && pathsForCall(toolName, input, workspaceRoot).some((p) => isInsideAppData(p, workspaceRoot))) decision = "ask";
 	for (const type of types) {
 		const r = ruleFor(policy, type);
-		for (const { decision: d } of decideAll(r, type, toolName, input, workspaceRoot, context)) {
+		for (const { decision: d } of decideAll(r, type, toolName, input, workspaceRoot, context, unrestricted)) {
 			if (d === "deny") return "deny";
 			if (d === "ask") decision = "ask";
 		}
