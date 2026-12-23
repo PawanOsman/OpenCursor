@@ -10,6 +10,7 @@
 import * as vscode from "@opencursor/host";
 import { PROVIDER_MODELS } from "../shared/providerModels";
 import { MODEL_PROVIDER_ALIASES } from "../shared/modelAliases";
+import { MIN_CUSTOM_CONTEXT, type CustomContextRange } from "../shared/contextBudget";
 import { supportsFastMode, MODEL_SPEED_DESCRIPTION, type ModelSpeed } from "../shared/modelSpeed";
 import type { McpServerConfig } from "../integrations/mcpClient";
 import { sanitizeHiddenPersonaIds, type Persona } from "../agent/personas";
@@ -85,6 +86,8 @@ export interface ModelOption {
 	values?: string[];
 	/** Current value (string for select, "true"/"false" for toggle). */
 	value: string;
+	/** "select" options that also take a typed token count within this range. Derived in `optionsFor`. */
+	custom?: CustomContextRange;
 }
 
 /** A curated model with its provider kind and tunable options. */
@@ -600,6 +603,14 @@ export class FeatureStore {
 				fallback.value = savedCtx;
 			}
 			base.push(fallback);
+		}
+		// A catalog model's largest preset is its documented window; without a catalog entry the window is unknown.
+		const presets = def?.options?.find((o) => o.key === "max_context")?.values;
+		const max = presets?.length ? Math.max(...presets.map(parseContextLabel)) : undefined;
+		for (const option of base) {
+			if (option.key !== "max_context") continue;
+			delete option.custom;
+			if (max === undefined || max > MIN_CUSTOM_CONTEXT) option.custom = { min: MIN_CUSTOM_CONTEXT, ...(max === undefined ? {} : { max }) };
 		}
 		return base;
 	}
