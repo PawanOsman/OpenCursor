@@ -1,0 +1,76 @@
+# Copyright (c) 2026 Pawan Osman <https://github.com/PawanOsman>
+#
+# This file is part of OpenCursor — AI coding agent chat inside VS Code.
+# https://github.com/PawanOsman/OpenCursor
+#
+# Licensed under the MIT License. See LICENSE file in the project root.
+
+# Manual publish of a release that already exists on GitHub. Takes the .vsix attached to that release, unchanged,
+# and uploads it to the VS Code Marketplace (secret VSCE_PAT) and to Open VSX (secret OVSX_PAT). Nothing is built
+# here, so the marketplaces get exactly the file people already download from the release page.
+name: Publish release to marketplaces
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the GitHub release to publish, for example 0.2.3'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download the VSIX from the release
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir vsix
+          shopt -s nullglob
+          files=(vsix/*.vsix)
+          if [ "${#files[@]}" -ne 1 ]; then echo "Expected one .vsix on release $TAG, found ${#files[@]}" >&2; exit 1; fi
+          # The release lists checksums for some assets: when the VSIX is among them, it must match.
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'SHA256SUMS.txt' --dir sums 2>/dev/null; then
+            name=$(basename "${files[0]}")
+            expected=$(awk -v n="$name" '{ f=$2; sub(/^\*/, "", f); if (f == n) print $1 }' sums/SHA256SUMS.txt)
+            if [ -n "$expected" ]; then
+              actual=$(sha256sum "${files[0]}" | cut -d' ' -f1)
+              if [ "$expected" != "$actual" ]; then echo "Checksum mismatch for $name" >&2; exit 1; fi
+              echo "Checksum of $name matches SHA256SUMS.txt"
+            fi
+          fi
+          echo "file=${files[0]}" >> "$GITHUB_OUTPUT"
+
+      # Each marketplace is tried even when the other one failed. A version that is already
+      # there is skipped, so running this again for the same tag is safe.
+      - name: Publish to the VS Code Marketplace
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          FILE: ${{ steps.fetch.outputs.file }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then echo "The VSCE_PAT secret is not set" >&2; exit 1; fi
+          npx --yes @vscode/vsce@4.1.1 publish --packagePath "$FILE" --skip-duplicate
+
+      - name: Publish to Open VSX
+        if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          FILE: ${{ steps.fetch.outputs.file }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "The OVSX_PAT secret is not set" >&2; exit 1; fi
+          npx --yes ovsx@1.5.0 publish "$FILE" --skip-duplicate

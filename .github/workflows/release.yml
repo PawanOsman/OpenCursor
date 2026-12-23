@@ -5,8 +5,9 @@
 #
 # Licensed under the MIT License. See LICENSE file in the project root.
 
-# Tag-triggered release. Builds the VSIX and attaches it to a GitHub release using only the built-in
-# GITHUB_TOKEN. Nothing is published to the Marketplace and no secrets are used.
+# Tag-triggered release. Builds the VSIX, attaches it to a GitHub release, then publishes that same file to the
+# VS Code Marketplace (secret VSCE_PAT) and to Open VSX (secret OVSX_PAT). The tokens are only present in the two
+# publish steps, after the tests and the build have passed.
 name: Release
 
 on:
@@ -46,6 +47,7 @@ jobs:
         run: pnpm --filter ./apps/vscode run test:unit
 
       - name: Build VSIX
+        id: build
         run: pnpm vsix
 
       - name: Create or update the GitHub release
@@ -61,6 +63,32 @@ jobs:
           else
             gh release create "$TAG" "${files[@]}" --title "$TAG" --generate-notes
           fi
+
+      # Each marketplace is tried even when the other one failed. A version that is already
+      # there is skipped, so re-running the workflow for the same tag is safe.
+      - name: Publish to the VS Code Marketplace
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/vscode
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          shopt -s nullglob
+          files=(*.vsix)
+          if [ "${#files[@]}" -ne 1 ]; then echo "Expected one .vsix, found ${#files[@]}" >&2; exit 1; fi
+          if [ -z "$VSCE_PAT" ]; then echo "The VSCE_PAT secret is not set" >&2; exit 1; fi
+          pnpm dlx @vscode/vsce@4.1.1 publish --packagePath "${files[0]}" --skip-duplicate
+
+      - name: Publish to Open VSX
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: apps/vscode
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          shopt -s nullglob
+          files=(*.vsix)
+          if [ "${#files[@]}" -ne 1 ]; then echo "Expected one .vsix, found ${#files[@]}" >&2; exit 1; fi
+          if [ -z "$OVSX_PAT" ]; then echo "The OVSX_PAT secret is not set" >&2; exit 1; fi
+          pnpm dlx ovsx@1.5.0 publish "${files[0]}" --skip-duplicate
 
   desktop-installer:
     # Unsigned NSIS installer, kept as a workflow artifact only (not attached to the release).
