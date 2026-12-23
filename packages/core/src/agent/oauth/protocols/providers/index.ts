@@ -985,12 +985,18 @@ export const PROVIDERS: Record<string, ProviderTransport> = {
     "perplexity": {
         "format": "openai",
         "baseUrl": "https://api.perplexity.ai/chat/completions",
-        "validateUrl": "https://api.perplexity.ai/models"
+        "validateUrl": "https://api.perplexity.ai/models",
+        "headers": {
+            "X-Pplx-Integration": "opencursor"
+        }
     },
     "perplexity-agent": {
         "format": "openai-responses",
         "baseUrl": "https://api.perplexity.ai/v1/responses",
-        "validateUrl": "https://api.perplexity.ai/v1/models"
+        "validateUrl": "https://api.perplexity.ai/v1/models",
+        "headers": {
+            "X-Pplx-Integration": "opencursor"
+        }
     },
     "siliconflow": {
         "format": "openai",
