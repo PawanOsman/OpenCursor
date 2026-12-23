@@ -15,12 +15,32 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-23
+
 ### Added
 
+- **Workflow** tool and **ultracode**: the agent can run a script that coordinates many subagents for large tasks (reviews, migrations, broad searches). A stopped workflow can be resumed, and scripts that do not compile are rejected before anything runs.
+- Long conversations are compacted in pieces, and a request that overflows the model's context is recovered by compacting and retrying instead of failing.
+- Model picker: it opens on the current model with its options (reasoning effort, context size, thinking) and a **Change model** entry, instead of a long list to scroll through. Catalog options now apply to a model whatever provider type serves it, and custom models get options too, including reasoning effort.
 - Model options: **Context budget** accepts a custom token count (for example `262144`) next to the presets, up to the model's documented window when it is known.
+- Plain `http` endpoints are accepted on any host for providers, GitLab, remote MCP servers and remote workers, and custom Claude-compatible endpoints can be used without an API key.
+- The session details column can be resized.
+- Desktop app: headless server mode with a systemd install script, a web access switch, a native context menu, a **PresentFiles** tool with a media viewer, PDFs rendered with pdf.js, and follow-ups shown inline.
+- Perplexity requests identify the integration with an `X-Pplx-Integration` header.
+
+### Changed
+
+- Desktop app: server mode, signing and the packaged binary were hardened. Windows builds are signed.
+
 ### Fixed
 
+- **Full access** no longer asks for approval for edits to protected paths or files in the app data folder, and a chat's own worktree is not treated as app configuration.
+- Approval rules written with Windows backslashes (for example `secrets\**`) now match; before, a deny rule written that way did not apply.
 - Codebase indexing: when the editor's extension process stops unexpectedly twice within 15 minutes while the local embedding model is loaded, OpenCursor now turns local indexing off instead of loading the model again after every restart ("Extension host terminated unexpectedly 3 times"). Chat and text search keep working, Settings → Indexing says why, and switching indexing off and on again retries.
+- The fixed step cap no longer stops a run when auto continue is on.
+- Desktop app: startup freezes, and the open chat losing its messages.
+- The title bar adapts to its own column width, the browser pane closes with its last tab, and `AwaitShell` calls are no longer listed as running tasks.
+- The no-folder scratch directory is not treated as protected app data.
 
 ## [0.2.3] - 2026-12-06
 

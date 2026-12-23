@@ -31,7 +31,7 @@ Licensed under the MIT License. See LICENSE file in the project root.
   <b><a href="https://github.com/PawanOsman/OpenCursor/releases/latest">Download the latest release from GitHub Releases</a></b><br />
   Desktop 0.2.3: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-Setup.exe"><code>Setup.exe</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-portable.exe"><code>portable.exe</code></a> (Windows),
   <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-x86_64.AppImage"><code>.AppImage</code></a> / <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/OpenCursor-0.2.3-linux-amd64.deb"><code>.deb</code></a> (Linux x64) ·
-  Extension: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/ocursor-0.2.3.vsix"><code>ocursor-0.2.3.vsix</code></a> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
+  Extension: <a href="https://github.com/PawanOsman/OpenCursor/releases/download/0.2.4/ocursor-0.2.4.vsix"><code>ocursor-0.2.4.vsix</code></a> or the <a href="https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor">Marketplace</a>
 </p>
 
 **OpenCursor is an open-source AI coding agent.** You bring the model (an account, your own API keys, or a local model with Ollama or llama.cpp). It works in your workspace with tools to read and edit files, search code and run commands, and you review, keep or undo everything it changed.
@@ -54,7 +54,7 @@ Grab the build you need from the [latest release on GitHub](https://github.com/P
 | Option | How |
 | --- | --- |
 | VS Code Marketplace | [Install OpenCursor Agent](https://marketplace.visualstudio.com/items?itemName=pkrd.ocursor) |
-| Offline `.vsix` | Download [`ocursor-0.2.3.vsix`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.3/ocursor-0.2.3.vsix) (or pick another version from the [releases page](https://github.com/PawanOsman/OpenCursor/releases)), then run **Extensions: Install from VSIX...** in VS Code |
+| Offline `.vsix` | Download [`ocursor-0.2.4.vsix`](https://github.com/PawanOsman/OpenCursor/releases/download/0.2.4/ocursor-0.2.4.vsix) (or pick another version from the [releases page](https://github.com/PawanOsman/OpenCursor/releases)), then run **Extensions: Install from VSIX...** in VS Code |
 
 ### Desktop app
 
