@@ -22,7 +22,7 @@ let root: Root, container: HTMLDivElement;
 const onSelectModel = vi.fn(), onSaveModelOptions = vi.fn(), onResetModelOptions = vi.fn();
 const props = { mode: "agent" as const, onMode: vi.fn(), models: [], modelList: [] as ModelDef[], selectedModel: "", onSelectModel, onSaveModelOptions, onResetModelOptions, isRunning: false, onSubmit: vi.fn(), onCancel: vi.fn(), onTabDraft: vi.fn() } as unknown as React.ComponentProps<typeof Composer>;
 const effort: ModelOption = { key: "reasoning_effort", label: "Reasoning effort", type: "select", value: "default", values: ["default", "low", "high"] };
-const context: ModelOption = { key: "max_context", label: "Context budget", type: "select", value: "128k", values: ["128k", "1m"] };
+const context: ModelOption = { key: "max_context", label: "Context budget", type: "select", value: "128k", values: ["128k", "1m"], custom: { min: 4096, max: 1_000_000 } };
 const thinking: ModelOption = { key: "thinking", label: "Thinking", type: "select", value: "adaptive", values: ["disabled", "adaptive"] };
 const list: ModelDef[] = [
   { id: "gw::claude-opus-5-5", name: "Claude Opus 5.5", kind: "openai", providerId: "gw", providerName: "My Gateway", options: [thinking, { ...effort, value: "high" }, context] },
@@ -89,12 +89,35 @@ describe("model picker home view", () => {
     const set = () => q<HTMLButtonElement>(".mh-custom-set")!;
     expect(set().disabled).toBe(true);
     const type = (value: string) => act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
-    type("lots");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    type("350000");
-    expect(set().disabled).toBe(false);
+    for (const bad of ["lots", "32", "2m"]) {
+      type(bad);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(set().disabled).toBe(true);
+      expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Enter 4,096 to 1,000,000 tokens.");
+    }
+    // The size of a preset selects that preset; any other size is saved as its token count.
+    type("1m");
     click(set());
-    expect(onSaveModelOptions).toHaveBeenCalledWith("gw::private-model", [effort, { ...context, value: "350k" }]);
+    expect(onSaveModelOptions).toHaveBeenLastCalledWith("gw::private-model", [effort, { ...context, value: "1m" }]);
+    type("350k");
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    click(set());
+    expect(onSaveModelOptions).toHaveBeenLastCalledWith("gw::private-model", [effort, { ...context, value: "350000" }]);
+  });
+
+  it("lists a typed context size among the choices and only offers typing where the model takes it", () => {
+    const typed: ModelDef = { ...list[1], options: [effort, { ...context, value: "350000" }] };
+    const fixed: ModelDef = { ...list[2], id: "x::fixed", options: [{ ...context, custom: undefined }] };
+    render({ modelList: [typed, fixed], selectedModel: typed.id });
+    open();
+    expect(row("Context size").querySelector(".mh-row-value")!.textContent).toBe("350K");
+    click(row("Context size"));
+    expect([...document.querySelectorAll('.model-picker [role="radiogroup"][aria-label="Context size"] [role="radio"]')].map(item => [item.textContent, item.getAttribute("aria-checked")])).toEqual([["128K", "false"], ["1M", "false"], ["350K", "true"]]);
+    open();
+    render({ modelList: [typed, fixed], selectedModel: fixed.id });
+    open();
+    click(row("Context size"));
+    expect(q('[aria-label="Custom context size"]')).toBeNull();
   });
 
   it("switches thinking, resets, and reaches the model list through Change model and back", () => {
@@ -165,8 +188,10 @@ it("shows thinking as always on for a model that cannot turn it off", () => {
 
 describe("model picker helpers", () => {
   it("parses typed context sizes", () => {
-    expect([customContextValue("350k"), customContextValue(" 1.5M "), customContextValue("200000"), customContextValue("2,000,000"), customContextValue("131072")]).toEqual(["350k", "1.5m", "200k", "2m", "131072"]);
-    expect([customContextValue(""), customContextValue("abc"), customContextValue("500"), customContextValue("-5k")]).toEqual([undefined, undefined, undefined, undefined]);
+    const open = { min: 4096 }, capped = { min: 4096, max: 1_000_000 };
+    expect([customContextValue("350k", open), customContextValue(" 1.5M ", open), customContextValue("2,000,000", open), customContextValue("131072", capped)]).toEqual(["350000", "1500000", "2000000", "131072"]);
+    expect(customContextValue("200000", capped, ["128k", "200k"])).toBe("200k");
+    expect([customContextValue("", open), customContextValue("abc", open), customContextValue("500", open), customContextValue("-5k", open), customContextValue("2m", capped)]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
   it("matches every search word against name and provider, or the typed text against the id", () => {
     expect(matchesModelQuery(list[0], "opus gateway")).toBe(true);

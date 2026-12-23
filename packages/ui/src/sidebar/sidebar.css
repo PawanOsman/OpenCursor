@@ -4139,6 +4139,56 @@ button.working-head:focus-visible { outline: 1px solid var(--control-focus-borde
 .mo-item.active {
 	color: var(--fg);
 }
+.mo-custom {
+	padding: 4px 8px 2px;
+}
+.mo-custom-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.mo-custom input {
+	flex: 1;
+	min-width: 0;
+	height: 26px;
+	padding: 0 7px;
+	border: 1px solid var(--dropdown-border);
+	border-radius: 5px;
+	background: transparent;
+	font: inherit;
+	font-size: 12px;
+	color: var(--fg);
+}
+.mo-custom input::placeholder {
+	color: var(--fg-faint);
+}
+.mo-custom input[aria-invalid="true"] {
+	border-color: var(--error);
+}
+.mo-custom button {
+	height: 26px;
+	padding: 0 9px;
+	border: 1px solid var(--dropdown-border);
+	border-radius: 5px;
+	background: transparent;
+	font: inherit;
+	font-size: 12px;
+	color: var(--fg);
+	cursor: pointer;
+}
+.mo-custom button:hover:not(:disabled) {
+	background: var(--hover);
+}
+.mo-custom button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.mo-custom-error {
+	margin: 4px 0 0;
+	font-size: 11px;
+	line-height: 1.4;
+	color: var(--error);
+}
 .mo-check {
 	width: 13px;
 	height: 13px;
@@ -6128,7 +6178,9 @@ a, a:hover, a:focus { text-decoration: none; }
 }
 .mh-chip:hover { color: var(--fg); background: var(--hover); }
 .mh-chip.active { color: var(--primary-fg); background: var(--primary-bg); border-color: var(--primary-bg); }
-.mh-custom { display: flex; gap: 4px; margin-top: 6px; }
+.mh-custom { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mh-custom input { flex: 1 1 0; }
+.mh-custom-error { flex: 1 1 100%; margin: 2px 0 0; font-size: 11px; line-height: 1.4; color: var(--error); }
 .mh-custom input {
 	flex: 1 1 auto;
 	min-width: 0;

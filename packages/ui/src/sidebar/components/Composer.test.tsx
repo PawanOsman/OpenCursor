@@ -271,6 +271,45 @@ it("saves Speed choices with their cost hint and shows Fast in the compact model
   expect(submit).not.toHaveBeenCalled();
 });
 
+it("sets an exact context budget the presets do not list", () => {
+  const initialModel: ModelDef = { id: "example", name: "Example model", kind: "openai", options: [
+    { key: "max_context", label: "Context budget", type: "select", value: "128k", values: ["128k", "256k"], custom: { min: 4096, max: 1_000_000 } },
+  ] };
+  function Fixture() {
+    const [model, setModel] = React.useState(initialModel);
+    return <Composer {...props} modelList={[model]} selectedModel={model.id} usedTokens={131072} onSaveModelOptions={(id, options) => {
+      props.onSaveModelOptions(id, options);
+      setModel(previous => ({ ...previous, options }));
+    }} />;
+  }
+  act(() => root.render(<Fixture />));
+  key(container.querySelector('[aria-label="Choose model"]') as HTMLElement, "Enter");
+  act(() => (document.querySelector(".model-picker .mp-change") as HTMLElement | null)?.click());
+  act(() => (document.querySelector('[title="Edit options"]') as HTMLButtonElement).click());
+  const input = document.querySelector('[aria-label="Custom context budget in tokens"]') as HTMLInputElement;
+  const enter = (text: string) => {
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => input.form!.requestSubmit());
+  };
+  for (const bad of ["32", "2m", "lots", "1,5m"]) {
+    enter(bad);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby")!)?.textContent).toBe("Enter 4,096 to 1,000,000 tokens.");
+  }
+  expect(props.onSaveModelOptions).not.toHaveBeenCalled();
+  enter("262,144");
+  expect(props.onSaveModelOptions).toHaveBeenLastCalledWith("example", [{ ...initialModel.options[0], value: "262144" }]);
+  expect(input.getAttribute("aria-invalid")).toBeNull();
+  expect(input.value).toBe("");
+  expect(document.querySelector('[aria-label="Context budget: 262144"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(container.querySelector('.ctx-ring')?.getAttribute("aria-label")).toContain("50% used");
+  enter("256000");
+  expect(props.onSaveModelOptions).toHaveBeenLastCalledWith("example", [{ ...initialModel.options[0], value: "256k" }]);
+  expect(document.querySelector('[aria-label="Context budget: 262144"]')).toBeNull();
+  expect(document.querySelector('.model-picker')).not.toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+
 it("only exposes Speed for models whose supplied options include it", () => {
   const model: ModelDef = { id: "example", name: "Example model", kind: "openai", options: [
     { key: "reasoning_effort", label: "Reasoning effort", type: "select", value: "high", values: ["low", "high"] },
@@ -283,6 +322,7 @@ it("only exposes Speed for models whose supplied options include it", () => {
   act(() => (document.querySelector('[title="Edit options"]') as HTMLButtonElement).click());
   expect(document.querySelector('[aria-label="Reasoning effort: High"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(document.querySelector('[aria-label="Speed: Fast"]')).toBeNull();
+  expect(document.querySelector('.mo-custom')).toBeNull();
   expect(document.querySelector('.mo-description')).toBeNull();
   expect(props.onSaveModelOptions).not.toHaveBeenCalled();
 });

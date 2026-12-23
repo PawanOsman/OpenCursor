@@ -24,6 +24,7 @@ import type {
 } from "@opencursor/core/shared/turns";
 import type { ChatWorkspaceState, ConversationGoal, GoalStatus, QueuedMessage, ReviewTarget } from "@opencursor/core/shared/chatSession";
 import type { ApprovalPolicy } from "@opencursor/core/agent/approvalPolicy";
+import type { CustomContextRange } from "@opencursor/core/shared/contextBudget";
 import type { SessionSettingPatch, SessionStateView } from "@opencursor/core/shared/sessionSettings";
 import type { FolderStateFields, FolderSwitchMessage, SearchResultsFields, SessionFolder } from "@opencursor/core/shared/sessionFolders";
 import type { RenameConversationMessage, ReorderPinnedMessage, SetGroupOrderMessage } from "@opencursor/core/shared/sessionManage";
@@ -76,6 +77,8 @@ export interface ModelOption {
   type: "select" | "toggle";
   values?: string[];
   value: string;
+  /** Token range for a typed value; absent when only the listed values are allowed. */
+  custom?: CustomContextRange;
 }
 
 export type ModelKind = "openai" | "anthropic" | "google" | "openrouter" | "ollama" | "llamacpp" | "mimo" | "atlascloud" | "astraflow" | "claude-code" | "codex" | "antigravity";

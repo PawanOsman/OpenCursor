@@ -14,6 +14,7 @@ import { DEFAULT_APPROVAL, type ApprovalPolicy, type ApprovalRule } from "../age
 import { applyComputerCustom, type ComputerCustomRules } from "../agent/computer/custom";
 import { DEFAULT_COMPUTER_USE, type ComputerUseConfig } from "../agent/computer/types";
 import { AGENT_RULE_TYPES, normalizeSessionComposer, type AgentRules, type AgentRuleType, type SessionComputerApproval } from "../shared/sessionSettings";
+import { acceptsSelectValue } from "../shared/contextBudget";
 import type { Mode } from "../shared/turns";
 import type { ModelOption } from "./featureStore";
 
@@ -95,7 +96,7 @@ function setOptionValues(options: ModelOption[], values: Record<string, string>)
     const value = values[option.key];
     if (typeof value !== "string") return option;
     if (option.type === "toggle") return value === "true" || value === "false" ? { ...option, value } : option;
-    return option.values && !option.values.includes(value) ? option : { ...option, value };
+    return acceptsSelectValue(option, value) ? { ...option, value } : option;
   });
 }
 

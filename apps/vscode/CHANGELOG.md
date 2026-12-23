@@ -15,6 +15,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Added
+
+- Model options: **Context budget** accepts a custom token count (for example `262144`) next to the presets, up to the model's documented window when it is known.
+
 ## [0.2.3] - 2026-12-06
 
 ### Added

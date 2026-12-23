@@ -11,7 +11,7 @@
 // away ("Change model"), so changing the reasoning effort or the context size never means scrolling the model list.
 import * as React from "react";
 import { Icon, type IconName } from "../../shared/icons";
-import { parseContextSize } from "../../shared/contextSize";
+import { contextInRange, parseTypedContext, type CustomContextRange } from "@opencursor/core/shared/contextBudget";
 import { readStored, writeStored } from "../desktop/storage";
 import type { ModelDef, ModelOption } from "../types";
 
@@ -31,7 +31,12 @@ export const VALUE_LABELS: Record<string, string> = {
 
 /** "1m" → "1M", "128k" → "128K"; anything else through VALUE_LABELS. */
 export function valueLabel(option: Pick<ModelOption, "key">, value: string): string {
-  if (option.key === "max_context" && /^[\d.]+\s*[km]?$/i.test(value.trim())) return value.trim().toUpperCase();
+  if (option.key === "max_context" && /^[\d.]+\s*[km]?$/i.test(value.trim())) {
+    // A typed size is stored as a token count: round ones read like the presets ("350000" as 350K).
+    const tokens = /^\d+$/.test(value.trim()) ? Number(value.trim()) : 0;
+    if (tokens >= 1000 && tokens % 1000 === 0) return tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : `${tokens / 1000}K`;
+    return value.trim().toUpperCase();
+  }
   return VALUE_LABELS[value] ?? value;
 }
 
@@ -103,15 +108,17 @@ const OPTION_ICON: Record<string, IconName> = { reasoning_effort: "brain", effor
 const OPTION_LABEL: Record<string, string> = { max_context: "Context size" };
 const optionLabel = (option: ModelOption) => OPTION_LABEL[option.key] ?? option.label;
 
-/** A context size typed by hand: "350k", "1.5m" or a plain token count of at least 1,000. */
-export function customContextValue(text: string): string | undefined {
-  const value = text.trim().toLowerCase().replace(/,/g, "").replace(/\s+/g, "");
-  if (!value) return undefined;
-  const tokens = parseContextSize(value);
-  if (!(tokens >= 1000) || tokens > 100_000_000) return undefined;
-  if (/[km]$/.test(value)) return value;
-  return tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}m` : tokens % 1000 === 0 ? `${tokens / 1000}k` : String(tokens);
+/**
+ * A context size typed by hand ("350k", "1.5m", "262,144"), as the value to save: the preset of that size when there is
+ * one, else the token count. Undefined when it is not a size or falls outside the range the model accepts.
+ */
+export function customContextValue(text: string, range: CustomContextRange, presets: string[] = []): string | undefined {
+  const tokens = parseTypedContext(text);
+  if (!contextInRange(tokens, range)) return undefined;
+  return presets.find(value => parseTypedContext(value) === tokens) ?? String(tokens);
 }
+
+const contextRangeHint = ({ min, max }: CustomContextRange) => max === undefined ? `Enter at least ${min.toLocaleString("en-US")} tokens.` : `Enter ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")} tokens.`;
 
 function Switch({ label, on, sub, onToggle }: { label: string; on: boolean; sub?: boolean; onToggle: () => void }) {
   return (
@@ -147,10 +154,13 @@ function ThinkingRows({ option, onChange }: { option: ModelOption; onChange: (va
 
 function SelectRow({ option, expanded, onExpand, onChange }: { option: ModelOption; expanded: boolean; onExpand: (open: boolean) => void; onChange: (value: string) => void }) {
   const label = optionLabel(option);
-  const values = option.values || [];
+  // A size typed earlier is not one of the presets: list it too, so the current value is always among the choices.
+  const values = option.custom && option.value && !option.values?.includes(option.value) ? [...(option.values || []), option.value] : option.values || [];
   const panelId = React.useId();
+  const hintId = React.useId();
   const [custom, setCustom] = React.useState("");
-  const parsed = customContextValue(custom);
+  const parsed = option.custom ? customContextValue(custom, option.custom, option.values) : undefined;
+  const invalid = !!custom.trim() && !parsed;
   const choose = (value: string) => { onChange(value); };
   return (
     <div className={"mh-option" + (expanded ? " open" : "")}>
@@ -171,10 +181,11 @@ function SelectRow({ option, expanded, onExpand, onChange }: { option: ModelOpti
               </button>
             ))}
           </div>
-          {option.key === "max_context" && (
-            <form className="mh-custom" onSubmit={event => { event.preventDefault(); if (parsed) { choose(parsed); setCustom(""); } }}>
-              <input value={custom} placeholder="Custom, e.g. 350k" aria-label="Custom context size" aria-invalid={!!custom.trim() && !parsed} onChange={event => setCustom(event.target.value)} onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }} />
+          {option.custom && (
+            <form className="mh-custom" noValidate onSubmit={event => { event.preventDefault(); event.stopPropagation(); if (parsed) { choose(parsed); setCustom(""); } }}>
+              <input value={custom} placeholder="Custom, e.g. 350k" aria-label="Custom context size" autoComplete="off" spellCheck={false} aria-invalid={invalid || undefined} aria-describedby={invalid ? hintId : undefined} onChange={event => setCustom(event.target.value)} onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }} />
               <button type="submit" className="mh-custom-set" disabled={!parsed}>Set</button>
+              {invalid && option.custom && <p id={hintId} className="mh-custom-error" role="alert">{contextRangeHint(option.custom)}</p>}
             </form>
           )}
         </div>
