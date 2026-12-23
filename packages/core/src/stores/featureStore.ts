@@ -287,6 +287,52 @@ export const MODEL_CATALOG: ModelDef[] = (() => {
 	return catalog;
 })();
 
+/** Kinds whose model ids are their own namespace: a catalog entry of another kind never describes them. */
+const OWN_NAMESPACE_KINDS = new Set<string>(["ollama", "llamacpp", ...OAUTH_KINDS.filter(kind => !Object.hasOwn(PROVIDER_PRESETS, kind))]);
+const CURATED_IDS = new Set(CURATED_MODEL_CATALOG.map(model => canonicalModelId(model.id)));
+
+/** One spelling for the ids providers give the same model: lower case, "5.5" and "5-5" alike. */
+function canonicalModelId(id: string): string {
+	return id.trim().toLowerCase().replace(/(\d)\.(?=\d)/g, "$1-");
+}
+
+/**
+ * The ids a provider's model id may stand for, most specific first: the id itself, then without a gateway path
+ * ("anthropic/claude-opus-5.5"), a cloud vendor prefix and version ("us.anthropic.claude-opus-5-5-v1:0"), a variant
+ * tag (":free", "[1m]", "@20261101") and a date or "latest" suffix.
+ */
+export function modelIdCandidates(modelId: string): string[] {
+	const out: string[] = [];
+	const add = (value: string) => { const key = canonicalModelId(value); if (key && !out.includes(key)) out.push(key); };
+	let id = modelId.trim().toLowerCase();
+	add(id);
+	id = id.replace(/\[[^\]]*\]$/, "").replace(/:(?:free|thinking|extended|beta|nitro|online|floor|exacto)$/, "");
+	add(id);
+	id = id.slice(id.lastIndexOf("/") + 1);
+	add(id);
+	id = id.replace(/^(?:[a-z]{2,6}\.)?(?:anthropic|openai|google|meta|mistral|amazon|deepseek|xai|cohere|moonshot|qwen|minimax|zai)\./, "").replace(/@.*$/, "").replace(/-v\d+(?::\d+)?$/, "");
+	add(id);
+	add(id.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2}|latest)$/, ""));
+	return out;
+}
+
+/** Catalog entries by canonical id, for a provider of another kind serving the same model. API kinds only; curated entries win. */
+const CATALOG_BY_ID: Map<string, ModelDef> = (() => {
+	const index = new Map<string, ModelDef>();
+	for (const model of MODEL_CATALOG) {
+		const kinds = Array.isArray(model.kind) ? model.kind : [model.kind];
+		if (kinds.every(kind => OWN_NAMESPACE_KINDS.has(kind))) continue;
+		const key = canonicalModelId(model.id);
+		if (!index.has(key)) index.set(key, model);
+	}
+	return index;
+})();
+
+/** Reasoning effort for a model the catalog does not describe. "default" sends nothing and leaves the choice to the provider. */
+export const GENERIC_EFFORT_VALUES = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+export const genericEffortOption = (value?: string): ModelOption =>
+	({ ...effort(value && GENERIC_EFFORT_VALUES.includes(value) ? value : "default", [...GENERIC_EFFORT_VALUES]), description: "Sent as reasoning effort to models that support it. Default sends nothing." });
+
 export interface ProviderApiKey {
 	id: string;
 	label: string;
@@ -531,15 +577,33 @@ export class FeatureStore {
 		const all = this.allModels().filter((m) => m.id === modelId);
 		const exact = kind ? all.find((m) => kindMatches(m.kind, kind)) : all[0];
 		if (exact) return exact;
+		// An account's or a local runtime's ids are its own: another provider's entry does not describe them.
+		if (kind && OWN_NAMESPACE_KINDS.has(kind)) return undefined;
 		// Resolve gateway prefixes for metadata only; requests retain the full ID.
-		if (kind && kind !== "openai" && kind !== "anthropic") return undefined;
 		const slash = modelId.indexOf("/");
-		if (slash < 1) return undefined;
-		const sourceKind = MODEL_PROVIDER_ALIASES[modelId.slice(0, slash)];
-		if (!sourceKind) return undefined;
-		const sourceId = modelId.slice(slash + 1);
-		const source = this.allModels().find(m => m.id === sourceId && kindMatches(m.kind, sourceKind));
-		return source ? { ...source, id: modelId, kind: (kind ?? source.kind) as ModelKind } : undefined;
+		const sourceKind = slash > 0 ? MODEL_PROVIDER_ALIASES[modelId.slice(0, slash)] : undefined;
+		if (sourceKind) {
+			const sourceId = modelId.slice(slash + 1);
+			const source = this.allModels().find(m => m.id === sourceId && kindMatches(m.kind, sourceKind));
+			if (source) return { ...source, id: modelId, kind: (kind ?? source.kind) as ModelKind };
+		}
+		// The same model behind any other provider type (an OpenAI-compatible endpoint, a gateway, a cloud): the catalog
+		// entry describes the model, whatever serves it.
+		for (const candidate of modelIdCandidates(modelId)) {
+			const source = CATALOG_BY_ID.get(candidate);
+			if (!source) continue;
+			// A thinking switch only reaches the model through its own API or a vendor-qualified gateway id.
+			const thinkingReaches = !kind || kind === "anthropic" || !!sourceKind;
+			const options = source.options?.filter(option => thinkingReaches || option.key !== "thinking");
+			return { ...source, id: modelId, kind: (kind ?? source.kind) as ModelKind, ...(options ? { options } : {}) };
+		}
+		return undefined;
+	}
+
+	/** Whether the catalog says which controls this model has (as opposed to a custom or merely listed model). */
+	private describesControls(modelId: string, def: ModelDef | undefined): boolean {
+		if (!def) return false;
+		return modelIdCandidates(modelId).some(candidate => CURATED_IDS.has(candidate)) && !this.get().customModels.includes(def);
 	}
 
 	/** Resolved options for a model: stored overrides take precedence over defaults.
@@ -589,6 +653,12 @@ export class FeatureStore {
 				if (!option.values.includes(option.value)) option.value = "high";
 			}
 		}
+		// A custom or merely listed model still gets a reasoning effort control: its provider decides what it means.
+		if (!(kind && OAUTH_KINDS.includes(kind as OAuthProviderKind) && !Object.hasOwn(PROVIDER_PRESETS, kind)) && !this.describesControls(modelId, def)) {
+			const at = base.findIndex((o) => o.key === "reasoning_effort");
+			const generic = genericEffortOption(at >= 0 ? base[at].value : saved?.find((o) => o.key === "reasoning_effort")?.value);
+			if (at >= 0) base[at] = generic; else base.unshift(generic);
+		}
 		// Ensure every model exposes a context window (catalog or fallback dropdown).
 		if (!base.some((o) => o.key === "max_context")) {
 			const savedCtx = saved?.find((o) => o.key === "max_context")?.value;
@@ -619,7 +689,7 @@ export function catalogName(modelId: string): string | undefined {
 export function optionsToParams(options: ModelOption[]): { reasoningEffort?: string; thinking?: string; maxContext?: string; speed?: ModelSpeed } {
 	const out: { reasoningEffort?: string; thinking?: string; maxContext?: string; speed?: ModelSpeed } = {};
 	for (const o of options) {
-		if (o.key === "reasoning_effort" && o.value) out.reasoningEffort = o.value;
+		if (o.key === "reasoning_effort" && o.value && o.value !== "default") out.reasoningEffort = o.value;
 		// thinking is a mode: "disabled" | "adaptive" | "enabled". Legacy "true"/"false"
 		// toggles map to enabled/disabled for back-compat with saved settings.
 		if (o.key === "thinking") out.thinking = o.value === "true" ? "enabled" : o.value === "false" ? "disabled" : o.value;

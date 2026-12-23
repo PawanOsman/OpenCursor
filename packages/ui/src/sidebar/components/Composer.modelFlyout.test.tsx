@@ -35,7 +35,8 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); setMotionPreference("full"); vi.useRealTimers(); delete (window as unknown as { desktop?: unknown }).desktop; vi.unstubAllGlobals(); });
 
 const trigger = () => container.querySelector<HTMLElement>('[aria-label="Choose model"]')!;
-const open = () => act(() => { trigger().click(); });
+// The picker opens on the current model when there is one; these tests are about the model list behind "Change model".
+const open = () => { act(() => { trigger().click(); }); const change = document.querySelector<HTMLElement>(".model-picker .mp-change"); if (change) act(() => { change.click(); }); };
 const providerRows = () => [...document.querySelectorAll<HTMLElement>(".mp-provider")];
 const flyout = () => document.querySelector<HTMLElement>(".model-flyout");
 const key = (target: Element, name: string) => { const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }); act(() => { (target as HTMLElement).focus(); target.dispatchEvent(e); }); return e; };

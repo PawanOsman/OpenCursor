@@ -19,6 +19,7 @@ import { AttachmentMenu } from "./AttachmentMenu";
 import { ApprovalPicker } from "./ApprovalPicker";
 import { ProviderFlyout, ProviderRow, roomyPointer, shouldGroupProviders } from "./ModelProviderFlyout";
 import { describeModel } from "../../shared/ModelSelect";
+import { ModelHome, matchesModelQuery, optionSummary, recentModels, rememberModel, valueLabel } from "./ModelHome";
 import { getDesktopApi } from "../../shared/desktopApi";
 import { ComputerToggle } from "./ComputerToggle";
 import { UltracodeToggle } from "./UltracodeToggle";
@@ -565,25 +566,6 @@ function TeamPicker({ teams, selected, onChange }: { teams: TeamInfo[]; selected
   );
 }
 
-/** Short summary of a model's options, e.g. "Low · Thinking". */
-function optionSummary(opts: ModelOption[]): string {
-  const parts: string[] = [];
-  for (const o of opts) {
-    if (o.key === "thinking") {
-      // Adaptive-only models: "adaptive" IS thinking, so label it "Thinking".
-      const adaptiveOnly = !(o.values || []).includes("enabled");
-      if (o.value && o.value !== "disabled") parts.push(o.value === "adaptive" && !adaptiveOnly ? "Adaptive" : "Thinking");
-    } else if (o.key === "speed") {
-      if (o.value === "fast") parts.push("Fast");
-    } else if (o.type === "toggle") {
-      if (o.value === "true") parts.push(o.label);
-    } else if (o.value) {
-      parts.push(VALUE_LABELS[o.value] ?? o.value);
-    }
-  }
-  return parts.join(" · ");
-}
-
 /**
  * Thinking control: an on/off switch, with a nested "Adaptive" switch shown only
  * when the model supports BOTH adaptive and enabled. The available modes come
@@ -614,18 +596,6 @@ function ThinkingControl({ value, values, onChange }: { value: string; values: s
     </div>
   );
 }
-
-/** Friendly labels for option values (reasoning effort tiers etc.). */
-const VALUE_LABELS: Record<string, string> = {
-  none: "None",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
-  standard: "Standard",
-  fast: "Fast",
-};
 
 /** Editable option groups for one model (left column of the picker). */
 function ModelOptions({ model, onChange }: { model: ModelDef; onChange: (opts: ModelOption[]) => void }) {
@@ -660,8 +630,8 @@ function ModelOptions({ model, onChange }: { model: ModelDef; onChange: (opts: M
             <div className="mo-group-label">{o.label}</div>
             {o.description && <p id={`${descriptionId}-${i}`} className="mo-description">{o.description}</p>}
             {(o.values || []).map((v) => (
-              <div key={v} className={"mo-item" + (v === o.value ? " active" : "")} role="button" tabIndex={0} aria-label={`${o.label}: ${VALUE_LABELS[v] ?? v}`} aria-describedby={o.description ? `${descriptionId}-${i}` : undefined} aria-pressed={v === o.value} onKeyDown={(event) => activateFromKeyboard(event, () => setOpt(i, v))} onClick={() => setOpt(i, v)}>
-                <span>{VALUE_LABELS[v] ?? v}</span>
+              <div key={v} className={"mo-item" + (v === o.value ? " active" : "")} role="button" tabIndex={0} aria-label={`${o.label}: ${valueLabel(o, v)}`} aria-describedby={o.description ? `${descriptionId}-${i}` : undefined} aria-pressed={v === o.value} onKeyDown={(event) => activateFromKeyboard(event, () => setOpt(i, v))} onClick={() => setOpt(i, v)}>
+                <span>{valueLabel(o, v)}</span>
                 {v === o.value && <Icon name="check" className="mo-check" />}
               </div>
             ))}
@@ -769,6 +739,8 @@ function ModelPicker({
   const { present, exiting } = usePresence(open);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState("");
+  // "home" = the model in use and its settings; "list" = every model. Home needs a model that is in the list.
+  const [view, setView] = React.useState<"home" | "list">("list");
   // Desktop, many models: provider rows with a model flyout instead of one long list.
   const [flyout, setFlyout] = React.useState<{ provider: string; focusFirst: boolean } | null>(null);
   const hoverTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -795,7 +767,7 @@ function ModelPicker({
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return list;
-    return list.filter((m) => m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
+    return list.filter((m) => matchesModelQuery(m, q));
   }, [list, query]);
   const isLocal = (m: ModelDef) => m.kind === "llamacpp" || m.kind === "ollama";
   const llamacppLocal = filtered.filter((m) => m.kind === "llamacpp");
@@ -814,6 +786,9 @@ function ModelPicker({
   const grouped = shouldGroupProviders({ desktop: !!getDesktopApi(), query, providers: byProvider.length, models: byProvider.reduce((n, [, group]) => n + group.models.length, 0), roomy: roomyPointer() });
   const editing = editingId ? list.find((m) => m.id === editingId) || null : null;
   const selectedModel = list.find((m) => m.id === selected);
+  const canHome = !!selectedModel && !modelUnavailable;
+  const home = view === "home" && canHome && !editingId;
+  const toggle = () => { if (!open) { setView(canHome ? "home" : "list"); setQuery(""); } setOpen((o) => !o); };
   const selectedName = selected === "auto" ? "Auto" : selectedModel?.name || (selected ? readableModelName(list, selected) : "Select model");
   const unavailableName = modelUnavailable ? readableModelName(list, modelUnavailable) : undefined;
   const selLabel = unavailableName ? `${unavailableName} (unavailable)` : selectedName;
@@ -832,15 +807,18 @@ function ModelPicker({
   const pickerRef = React.useRef<HTMLDivElement>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
   // Anchor the fixed picker to the trigger; flips below when no room above.
-  const { style: pickerStyle, maxH, side } = useAnchoredMenu(open, triggerRef, pickerRef, [list.length, !!editing]);
+  const { style: pickerStyle, maxH, side } = useAnchoredMenu(open, triggerRef, pickerRef, [list.length, !!editing, home]);
   React.useLayoutEffect(() => {
     // React autoFocus runs before the portal's first position is applied.
     // Focus explicitly without moving the document or the surrounding frame.
-    if (open && !editing) searchRef.current?.focus({ preventScroll: true });
-  }, [open, !!editing]);
+    if (!open || editing) return;
+    if (home) pickerRef.current?.querySelector<HTMLElement>(".mh-body [tabindex='0']")?.focus({ preventScroll: true });
+    else searchRef.current?.focus({ preventScroll: true });
+  }, [open, !!editing, home]);
 
   const pick = (id: string) => {
     if (!open) return;
+    rememberModel(id);
     onSelect(id);
     setOpen(false);
     triggerRef.current?.focus({ preventScroll: true });
@@ -850,6 +828,24 @@ function ModelPicker({
   const navigate = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || editing) return;
     const target = event.target as HTMLElement;
+    if (home) {
+      if (target.tagName === "INPUT") return;
+      // Up and Down walk the rows; typing starts a model search.
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const stops = [...(pickerRef.current?.querySelectorAll<HTMLElement>(".mh-body [tabindex='0'], .mh-body button:not(:disabled)") ?? [])];
+        if (!stops.length) return;
+        const from = stops.indexOf(target);
+        const to = event.key === "ArrowDown" ? (from + 1) % stops.length : (from <= 0 ? stops.length : from) - 1;
+        event.preventDefault();
+        stops[to].focus({ preventScroll: true });
+        stops[to].scrollIntoView?.({ block: "nearest" });
+      } else if (event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setQuery(event.key);
+        setView("list");
+      }
+      return;
+    }
     const rows = [...(pickerRef.current?.querySelectorAll<HTMLElement>('.mp-body .model-item[role="option"], .mp-body .mp-provider, .mp-body .add-models') ?? [])];
     const fromSearch = target === searchRef.current;
     const at = rows.indexOf(target);
@@ -884,12 +880,12 @@ function ModelPicker({
       title={title}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen((o) => !o); }
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
         if (e.key === "Escape") setOpen(false);
       }}
       onClick={(e) => {
         e.stopPropagation();
-        setOpen((o) => !o);
+        toggle();
       }}
     >
       <TextSwap className="label" text={selLabel} />
@@ -904,7 +900,10 @@ function ModelPicker({
           if (event.key !== "Escape") { navigate(event); return; }
           event.preventDefault(); event.stopPropagation(); setOpen(false); triggerRef.current?.focus({ preventScroll: true });
         }}>
-          {editing ? (
+          {home && selectedModel ? (
+            <ModelHome model={selectedModel} recents={recentModels(list, selected)} onChangeModel={() => setView("list")} onPick={pick}
+              onSave={(opts) => onSaveOptions(selectedModel.id, opts)} onReset={() => onResetOptions(selectedModel.id)} onManage={openModelSettings} />
+          ) : editing ? (
             <div className="model-picker-view">
               <div className="mp-head">
                 <button className="mp-back" title="Back" onClick={() => setEditingId(null)}>
@@ -920,6 +919,11 @@ function ModelPicker({
           ) : (
             <div className="model-picker-view">
               <div className="mp-search">
+                {canHome && (
+                  <button type="button" className="mp-back mp-home" title={`Back to ${selectedName}`} aria-label="Back to the current model" onClick={() => { setQuery(""); setView("home"); }}>
+                    <Icon name="chevR" className="mp-back-icon" />
+                  </button>
+                )}
                 <Icon name="search" className="mp-search-icon" />
                 <input
                   ref={searchRef}

@@ -114,7 +114,10 @@ export async function runSessionsSmoke(win: BrowserWindow, mock: MockProvider, h
   /** Opens the model picker and chooses the first model that is not the active one; returns how many were listed. */
   const pickOtherModel = async (): Promise<number> => {
     await click(".model-select");
+    // The picker opens on the current model; the list is behind "Change model".
     const listed = await run<number>(`
+      const change = await until(() => document.querySelector(".model-picker .mp-change, .model-picker .mp-search"));
+      if (change && change.classList.contains("mp-change")) change.click();
       const items = await until(() => { const l = [...document.querySelectorAll('.model-picker .model-item[aria-label^="Select"]')]; return l.length > 1 ? l : null; });
       if (!items) return 0;
       const el = items.find(e => !e.classList.contains('active')); el.click(); await wait(300); return items.length;`);

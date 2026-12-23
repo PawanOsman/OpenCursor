@@ -201,6 +201,7 @@ it("changes thinking, adaptive, toggle and choice options from the keyboard with
   act(() => root.render(<Composer {...props} modelList={[model]} />));
   const trigger = container.querySelector('[aria-label="Choose model"]') as HTMLElement;
   key(trigger, "Enter");
+  act(() => (document.querySelector(".model-picker .mp-change") as HTMLElement | null)?.click());
   act(() => (document.querySelector('[title="Edit options"]') as HTMLButtonElement).click());
   for (const [label, optionKey, value] of [["Thinking", "thinking", "disabled"], ["Adaptive thinking", "thinking", "enabled"], ["Cache", "cache", "true"], ["Effort: High", "effort", "high"]]) {
     const control = document.querySelector(`[aria-label="${label}"]`) as HTMLElement;
@@ -251,6 +252,7 @@ it("saves Speed choices with their cost hint and shows Fast in the compact model
   expect(trigger.textContent).not.toContain("Standard");
   expect(trigger.textContent).not.toContain("Fast");
   key(trigger, "Enter");
+  act(() => (document.querySelector(".model-picker .mp-change") as HTMLElement | null)?.click());
   act(() => (document.querySelector('[title="Edit options"]') as HTMLButtonElement).click());
   const fast = document.querySelector('[aria-label="Speed: Fast"]') as HTMLElement;
   const standard = document.querySelector('[aria-label="Speed: Standard"]') as HTMLElement;
@@ -277,6 +279,7 @@ it("only exposes Speed for models whose supplied options include it", () => {
   const trigger = container.querySelector('[aria-label="Choose model"]') as HTMLElement;
   expect(trigger.textContent).toContain("High");
   key(trigger, "Enter");
+  act(() => (document.querySelector(".model-picker .mp-change") as HTMLElement | null)?.click());
   act(() => (document.querySelector('[title="Edit options"]') as HTMLButtonElement).click());
   expect(document.querySelector('[aria-label="Reasoning effort: High"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(document.querySelector('[aria-label="Speed: Fast"]')).toBeNull();

@@ -55,13 +55,50 @@ describe("provider-qualified model options", () => {
     const store = storeWith();
     const qualified = `${prefix}/${id}`;
     expect(store.defFor(qualified, "openai")?.id).toBe(qualified);
-    expect(store.optionsFor(qualified, "openai")).toEqual(store.optionsFor(id, source));
+    // An account's own listing has no effort control; the same id behind a gateway gets the generic one.
+    const viaGateway = store.optionsFor(qualified, "openai");
+    expect(source === "antigravity" ? viaGateway.filter(option => option.key !== "reasoning_effort") : viaGateway).toEqual(store.optionsFor(id, source));
   });
   it("preserves alias-specific settings and rejects unknown prefixes", () => {
     const store = storeWith({ "openai:cx/gpt-6-astra": [oldOption("reasoning_effort", "low")] });
     expect(selected(store, "cx/gpt-6-astra", "reasoning_effort", "openai").value).toBe("low");
-    expect(store.defFor("unknown/gpt-6-astra", "openai")).toBeUndefined();
-    expect(store.defFor("cx/gpt-6-astra", "google")).toBeUndefined();
+    // The model is the same whatever path or provider type serves it.
+    expect(store.defFor("unknown/gpt-6-astra", "openai")?.name).toBe("GPT-6 Astra");
+    expect(store.defFor("cx/gpt-6-astra", "google")?.name).toBe("GPT-6 Astra");
+    expect(store.defFor("unknown/not-a-model", "openai")).toBeUndefined();
+  });
+
+  it("gives a catalog model its options on any provider type", () => {
+    const store = storeWith();
+    const own = store.optionsFor("claude-opus-5-5", "anthropic");
+    for (const id of ["claude-opus-5-5", "claude-opus-5.5", "Claude-Opus-5-5", "anthropic/claude-opus-5.5", "us.anthropic.claude-opus-5-5-v1:0", "claude-opus-5-5-20261101", "claude-opus-5-5[1m]", "vendor/models/claude-opus-5-5:free"]) {
+      expect(store.nameFor(id, "openai"), id).toBe("Claude Opus 5.5");
+      const options = store.optionsFor(id, "openai");
+      expect(options.find(option => option.key === "reasoning_effort"), id).toEqual(own.find(option => option.key === "reasoning_effort"));
+      expect(options.find(option => option.key === "max_context"), id).toEqual(own.find(option => option.key === "max_context"));
+    }
+    // The thinking switch needs the model's own API or a vendor-qualified id to reach it.
+    expect(store.optionsFor("claude-opus-5-5", "openai").some(option => option.key === "thinking")).toBe(false);
+    expect(store.optionsFor("anthropic/claude-opus-5-5", "openai").some(option => option.key === "thinking")).toBe(true);
+    expect(store.optionsFor("gpt-6-astra", "anthropic").find(option => option.key === "reasoning_effort")?.values).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    // A local runtime's or an account's ids are their own.
+    expect(store.defFor("claude-opus-5-5", "ollama")).toBeUndefined();
+    expect(store.defFor("gpt-6-astra", "claude-code")).toBeUndefined();
+  });
+
+  it("offers reasoning effort and a context size for a model the catalog does not know", async () => {
+    const store = storeWith();
+    const options = store.optionsFor("my-private-model", "openai");
+    expect(options.map(option => option.key)).toEqual(["reasoning_effort", "max_context"]);
+    expect(options[0]).toMatchObject({ value: "default", values: ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] });
+    // "default" sends nothing; a choice is sent as is.
+    expect(optionsToParams(options).reasoningEffort).toBeUndefined();
+    await store.set({ modelOptions: { "openai:my-private-model": [{ ...options[0], value: "high" }, { ...options[1], value: "350k" }] } });
+    expect(optionsToParams(store.optionsFor("my-private-model", "openai"))).toMatchObject({ reasoningEffort: "high", maxContext: "350k" });
+    expect(store.optionsFor("llama3", "ollama").some(option => option.key === "reasoning_effort")).toBe(true);
+    // A curated model without an effort control keeps none: the catalog says it has no such knob.
+    expect(store.optionsFor("claude-haiku-4-5", "anthropic").some(option => option.key === "reasoning_effort")).toBe(false);
+    expect(store.optionsFor("claude-haiku-4-5", "openai").some(option => option.key === "reasoning_effort")).toBe(false);
   });
 });
 
@@ -250,7 +287,8 @@ describe("current flagship catalog boundaries", () => {
     ["qwen3.8-max", "qwen", "xhigh", "1m"],
   ])("scopes %s options to %s and replaces stale unsupported reasoning", (model, kind, effort, context) => {
     const store = storeWith({ [`${kind}:${model}`]: [oldOption("reasoning_effort", "ultra")] });
-    expect(store.defFor(model, "openai")).toBeUndefined();
+    // Saved choices stay per provider type; the model's controls follow it to any API provider, not to a local runtime.
+    expect(store.defFor(model, "openai")?.options?.find(option => option.key === "max_context")?.value).toBe(context);
     expect(store.defFor(model, "ollama")).toBeUndefined();
     expect(optionsToParams(store.optionsFor(model, kind))).toMatchObject({ reasoningEffort: effort, maxContext: context });
   });

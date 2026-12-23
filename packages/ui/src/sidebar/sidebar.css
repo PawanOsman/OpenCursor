@@ -4842,9 +4842,10 @@ button.working-head:focus-visible { outline: 1px solid var(--control-focus-borde
 	background: var(--fg);
 	color: var(--bg);
 }
+/* The option summary reads apart from the model name beside it: accent colour, regular weight. */
 .composer-bar .model-summary {
-	color: var(--fg);
-	font-weight: 500;
+	color: var(--purple);
+	font-weight: 400;
 }
 .composer-approval-trigger,
 .composer-computer-trigger {
@@ -6071,3 +6072,98 @@ a, a:hover, a:focus { text-decoration: none; }
 .wf-agent .wf-time { margin-inline-start: auto; }
 .wfd-name, .wfd-sub, .wf-log, .wf-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-link, .wf-link:hover, .wfd-clear, .wfd-more { text-decoration: none; }
+
+/* ── Model picker: current model and its settings (ModelHome) ───────────────────────────────────────────────── */
+.model-picker:has(.model-home) { width: 300px; }
+.mh-head {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 8px 8px 7px 11px;
+	border-bottom: 1px solid var(--dropdown-border);
+}
+.mh-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mh-name { font-size: 12.5px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh-sub { font-size: 10.5px; color: var(--fg-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh-head .mp-reset.ok { color: var(--ok, var(--fg)); }
+.mh-body { display: flex; flex-direction: column; gap: 1px; }
+.mh-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border-radius: 5px;
+	font-size: 12px;
+	color: var(--fg);
+	cursor: pointer;
+}
+.mh-row:hover, .mh-option.open > .mh-row { background: var(--hover); }
+.mh-row:focus-visible, .mh-chip:focus-visible { outline: 1px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+.mh-row-icon { width: 13px; height: 13px; color: var(--fg-dim); flex: 0 0 auto; }
+.mh-row-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh-row-value { color: var(--fg-dim); font-size: 11.5px; white-space: nowrap; }
+.mh-row-chev { width: 11px; height: 11px; color: var(--fg-faint); flex: 0 0 auto; transition: transform .12s ease; }
+.mh-option.open .mh-row-chev { transform: rotate(180deg); }
+.mh-switch-row.sub { padding-left: 29px; color: var(--fg-dim); }
+.mh-panel { padding: 5px 8px 7px 29px; }
+.mh-description { margin: 0 0 6px; font-size: 11px; line-height: 1.4; color: var(--fg-dim); }
+.mh-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mh-chip {
+	font: inherit;
+	font-size: 11.5px;
+	line-height: 1;
+	height: 22px;
+	padding: 0 8px;
+	border-radius: var(--r-full, 999px);
+	border: 1px solid var(--line);
+	background: none;
+	color: var(--fg-dim);
+	cursor: pointer;
+	white-space: nowrap;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.mh-chip:hover { color: var(--fg); background: var(--hover); }
+.mh-chip.active { color: var(--primary-fg); background: var(--primary-bg); border-color: var(--primary-bg); }
+.mh-custom { display: flex; gap: 4px; margin-top: 6px; }
+.mh-custom input {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 22px;
+	box-sizing: border-box;
+	padding: 0 7px;
+	font: inherit;
+	font-size: 11.5px;
+	color: var(--fg);
+	background: var(--input-bg, transparent);
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	outline: none;
+}
+.mh-custom input:focus { border-color: var(--focus-ring, var(--accent)); }
+.mh-custom input[aria-invalid="true"] { border-color: var(--danger, #d44); }
+.mh-custom-set {
+	font: inherit;
+	font-size: 11.5px;
+	height: 22px;
+	padding: 0 9px;
+	border-radius: 5px;
+	border: 1px solid var(--line);
+	background: none;
+	color: var(--fg);
+	cursor: pointer;
+}
+.mh-custom-set:disabled { color: var(--fg-faint); cursor: default; }
+.mh-sep { height: 1px; background: var(--dropdown-border); margin: 3px -3px; }
+.mh-recents { display: flex; align-items: center; gap: 4px; padding: 3px 8px 4px; min-width: 0; }
+.mh-recents .mh-row-icon { margin-right: 4px; }
+.mh-recents .mh-chip { flex: 0 1 auto; min-width: 0; }
+.mh-manage { color: var(--fg-dim); }
+.mh-manage:hover { color: var(--fg); }
+.mp-search .mp-home { padding: 2px; margin-right: 2px; }
+
+.mh-row.mh-fixed { cursor: default; }
+.mh-row.mh-fixed:hover { background: none; }

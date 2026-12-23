@@ -39,7 +39,8 @@ afterEach(() => { act(() => root.unmount()); container.remove(); setMotionPrefer
 
 const render = (extra: Partial<React.ComponentProps<typeof Composer>> = {}) => act(() => root.render(<Composer {...props} {...extra} />));
 const trigger = () => container.querySelector<HTMLElement>('[aria-label="Choose model"]')!;
-const open = () => act(() => { trigger().click(); });
+// The picker opens on the current model when there is one; these tests are about the model list behind "Change model".
+const open = () => { act(() => { trigger().click(); }); const change = document.querySelector<HTMLElement>(".model-picker .mp-change"); if (change) act(() => { change.click(); }); };
 const picker = () => document.querySelector<HTMLElement>(".model-picker");
 const options = () => [...document.querySelectorAll<HTMLElement>('.model-picker [role="option"]')];
 const search = () => document.querySelector<HTMLInputElement>('[aria-label="Search models"]')!;
