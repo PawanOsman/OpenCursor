@@ -81,6 +81,9 @@ describe("toSettingsWrite", () => {
     expect(out.features.modelOptions!["api:m"]).toEqual([{ key: "reasoning_effort", label: "Effort", type: "select", values: ["low", "high"], value: "high" }]);
     const bad = toSettingsWrite(source(), { modelOptions: [{ modelId: "api::m", values: { reasoning_effort: "nope" } }] }, helpers);
     expect(bad.features.modelOptions?.["api:m"]?.[0].value).toBe("low");
+    const context = { ...helpers, optionsFor: () => [{ key: "max_context", label: "Context budget", type: "select" as const, values: ["128k"], value: "128k", custom: { min: 4096 } }] };
+    const custom = toSettingsWrite(source(), { modelOptions: [{ modelId: "api::m", values: { max_context: "262144" } }] }, context);
+    expect(custom.features.modelOptions!["api:m"][0].value).toBe("262144");
   });
 });
 

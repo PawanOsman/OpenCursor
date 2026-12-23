@@ -12,6 +12,7 @@
 import type { Conversation } from "../../stores/conversationStore";
 import type { ModelOption } from "../../stores/featureStore";
 import { SESSION_MODES, type NewChatWrite } from "../../stores/newChatDefaults";
+import { acceptsSelectValue } from "../../shared/contextBudget";
 import type { Mode } from "../../shared/turns";
 import {
   AGENT_APPROVAL_PRESETS, AGENT_RULE_TYPES, SESSION_COMPUTER_APPROVALS, agentRulesOf, normalizeAgentRules,
@@ -452,13 +453,13 @@ export function viewFor(resolved: ResolvedSession, globals: SessionGlobals, host
   };
 }
 
-/** Applies a session's chosen option values over the global options. Only known keys; select values must be allowed. */
+/** Applies a session's chosen option values over the global options. Only known keys; select values must be listed or, for the context budget, within the custom range. */
 export function overlayModelOptions(options: ModelOption[], overlay: Record<string, string> | undefined): ModelOption[] {
   if (!overlay) return options;
   return options.map((option) => {
     const value = overlay[option.key];
     if (typeof value !== "string") return option;
     if (option.type === "toggle") return value === "true" || value === "false" ? { ...option, value } : option;
-    return option.values && !option.values.includes(value) ? option : { ...option, value };
+    return acceptsSelectValue(option, value) ? { ...option, value } : option;
   });
 }

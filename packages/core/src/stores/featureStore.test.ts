@@ -184,6 +184,18 @@ describe("saved model option resolution", () => {
     expect(optionsToParams(store.optionsFor("claude-sonnet-4-6", "anthropic")).maxContext).toBe("300k");
   });
 
+  it("limits custom context budgets to a catalog model's window and leaves unknown models open-ended", () => {
+    expect(selected(storeWith(), "claude-sonnet-4-6", "max_context").custom).toEqual({ min: 4096, max: 1_000_000 });
+    expect(selected(storeWith(), "unsloth/Qwen3.8-27B-GGUF", "max_context", "openai").custom).toEqual({ min: 4096 });
+  });
+
+  it("does not let a saved custom budget lower the range offered next time", () => {
+    const store = storeWith({ "anthropic:claude-sonnet-4-6": [oldOption("max_context", "300000")] });
+    const option = selected(store, "claude-sonnet-4-6", "max_context");
+    expect(option.value).toBe("300000");
+    expect(option.custom).toEqual({ min: 4096, max: 1_000_000 });
+  });
+
   it.each(["2m", "0", "-32k", "banana300k"])("replaces invalid or oversized saved context %s with the current default", (value) => {
     const store = storeWith({ "anthropic:claude-sonnet-4-6": [oldOption("max_context", value)] });
     const option = selected(store, "claude-sonnet-4-6", "max_context");

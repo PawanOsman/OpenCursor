@@ -30,6 +30,7 @@ import { CodeLanguagePicker } from "./CodeLanguagePicker";
 import { getCodeLanguage } from "../../shared/codeLanguages";
 import { openElementDetail } from "../desktop/elementEvents";
 import { parseContextSize } from "../../shared/contextSize";
+import { contextInRange, parseTypedContext, type CustomContextRange } from "@opencursor/core/shared/contextBudget";
 import { isReorderDrag } from "../../shared/dragKinds";
 import { parseMentionTokens, type ApprovalPolicy, type Attachment, type FileIconInfo, type MentionCategory, type MentionItem, type Mode, type ModelDef, type ModelOption, type ModelsStatus, type OutMessage, type PersonaInfo, type TeamInfo } from "../types";
 import { buildMenuEntries, filterCategories, parseMentionPrefix, selectableEntries } from "./mentionMenu";
@@ -627,6 +628,33 @@ const VALUE_LABELS: Record<string, string> = {
   fast: "Fast",
 };
 
+/** Typed context budget for sizes the presets don't list. Applies on Enter or Set, never while typing. */
+function CustomContextInput({ option, onChange }: { option: ModelOption & { custom: CustomContextRange }; onChange: (value: string) => void }) {
+  const [text, setText] = React.useState("");
+  const [invalid, setInvalid] = React.useState(false);
+  const hintId = React.useId();
+  const { min, max } = option.custom;
+  const hint = max === undefined ? `Enter at least ${min.toLocaleString("en-US")} tokens.` : `Enter ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")} tokens.`;
+  const apply = () => {
+    const tokens = parseTypedContext(text);
+    if (!contextInRange(tokens, option.custom)) { setInvalid(true); return; }
+    // Typing a preset's size selects that preset instead of adding a second row for it.
+    onChange((option.values || []).find((value) => parseTypedContext(value) === tokens) ?? String(tokens));
+    setText("");
+  };
+  return (
+    <form className="mo-custom" noValidate onSubmit={(event) => { event.preventDefault(); event.stopPropagation(); apply(); }}>
+      <div className="mo-custom-row">
+        <input value={text} placeholder="Custom, e.g. 262144" aria-label={`Custom ${option.label.toLowerCase()} in tokens`} autoComplete="off" spellCheck={false}
+          aria-invalid={invalid || undefined} aria-describedby={invalid ? hintId : undefined}
+          onChange={(event) => { setText(event.target.value); setInvalid(false); }} />
+        <button type="submit" disabled={!text.trim()}>Set</button>
+      </div>
+      {invalid && <p id={hintId} className="mo-custom-error" role="alert">{hint}</p>}
+    </form>
+  );
+}
+
 /** Editable option groups for one model (left column of the picker). */
 function ModelOptions({ model, onChange }: { model: ModelDef; onChange: (opts: ModelOption[]) => void }) {
   const descriptionId = React.useId();
@@ -659,12 +687,14 @@ function ModelOptions({ model, onChange }: { model: ModelDef; onChange: (opts: M
           <div key={i} className="mo-group">
             <div className="mo-group-label">{o.label}</div>
             {o.description && <p id={`${descriptionId}-${i}`} className="mo-description">{o.description}</p>}
-            {(o.values || []).map((v) => (
+            {/* A custom value set in this chat is not in the presets, so list it as well. */}
+            {(o.custom && o.value && !o.values?.includes(o.value) ? [...(o.values || []), o.value] : o.values || []).map((v) => (
               <div key={v} className={"mo-item" + (v === o.value ? " active" : "")} role="button" tabIndex={0} aria-label={`${o.label}: ${VALUE_LABELS[v] ?? v}`} aria-describedby={o.description ? `${descriptionId}-${i}` : undefined} aria-pressed={v === o.value} onKeyDown={(event) => activateFromKeyboard(event, () => setOpt(i, v))} onClick={() => setOpt(i, v)}>
                 <span>{VALUE_LABELS[v] ?? v}</span>
                 {v === o.value && <Icon name="check" className="mo-check" />}
               </div>
             ))}
+            {o.custom && <CustomContextInput key={model.id} option={{ ...o, custom: o.custom }} onChange={(value) => setOpt(i, value)} />}
           </div>
         )
       )}

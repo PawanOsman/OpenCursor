@@ -315,4 +315,14 @@ describe("misc", () => {
     expect(overlayModelOptions(options, undefined)).toBe(options);
     expect(options[0].value).toBe("low");
   });
+  it("overlayModelOptions accepts a custom context budget only inside the option's range", () => {
+    const context = { key: "max_context", label: "Context budget", type: "select" as const, values: ["128k", "200k"], value: "128k" };
+    const pick = (value: string, custom?: { min: number; max?: number }) => overlayModelOptions([{ ...context, custom }], { max_context: value })[0].value;
+    expect(pick("262144", { min: 4096 })).toBe("262144");
+    expect(pick("150000", { min: 4096, max: 200_000 })).toBe("150000");
+    expect(pick("262144", { min: 4096, max: 200_000 })).toBe("128k");
+    expect(pick("32", { min: 4096 })).toBe("128k");
+    expect(pick("banana", { min: 4096 })).toBe("128k");
+    expect(pick("150000")).toBe("128k");
+  });
 });
