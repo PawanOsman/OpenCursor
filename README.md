@@ -212,6 +212,11 @@ node scripts/render-readme-showcase.cjs    # banner, showcases and architecture 
 
 Bug reports, documentation fixes, provider fixes and pull requests are welcome. [Open an issue](https://github.com/PawanOsman/OpenCursor/issues) with steps to reproduce, your VS Code or desktop version and the provider involved, and remove credentials from anything you paste. For code changes include focused verification, and screenshots when the interface changes. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, branch and commit conventions, and the pull request process.
+- [DEVELOPER.md](DEVELOPER.md): code structure, build and test commands, environment variables and debugging tips.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): the standards everyone taking part is expected to follow.
+- [CHANGELOG.md](apps/vscode/CHANGELOG.md): what changed in each release.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

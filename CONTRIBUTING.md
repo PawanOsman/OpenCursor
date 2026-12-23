@@ -11,6 +11,8 @@ Licensed under the MIT License. See LICENSE file in the project root.
 
 Bug reports, fixes and documentation improvements are welcome. [Open an issue](https://github.com/PawanOsman/OpenCursor/issues) with steps to reproduce, your VS Code or desktop app version and the relevant provider or runtime. Remove credentials and private workspace content from logs and screenshots.
 
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). For how the code is organised and how to debug it, see the [developer guide](DEVELOPER.md).
+
 ## Development setup
 
 Requirements: Node.js 22, pnpm (version pinned in `package.json`), Git. VS Code 1.96 or newer for the extension; Windows for the desktop app.
@@ -18,6 +20,15 @@ Requirements: Node.js 22, pnpm (version pinned in `package.json`), Git. VS Code 
 ```bash
 git clone https://github.com/PawanOsman/OpenCursor.git
 cd OpenCursor
+pnpm install --frozen-lockfile
+```
+
+To contribute a change, fork the repository on GitHub, clone your fork instead, and add this repository as `upstream` so you can keep up to date:
+
+```bash
+git clone https://github.com/<your-username>/OpenCursor.git
+cd OpenCursor
+git remote add upstream https://github.com/PawanOsman/OpenCursor.git
 pnpm install --frozen-lockfile
 ```
 
@@ -47,6 +58,34 @@ pnpm test:unit
 ```
 
 To run a subset, use `cd apps/vscode && npx vitest run <path-substring>`; this config also picks up the tests in `packages/core` and `packages/ui`. Add tests beside the code they cover (`Foo.tsx` with `Foo.test.tsx`; React tests start with `// @vitest-environment jsdom`). Desktop tests run with `pnpm --filter @opencursor/desktop run test:unit`; the `test:smoke*` scripts there launch the real app. The browser suite is separate (`pnpm run test:browser` in `apps/vscode`).
+
+## Branches and commits
+
+Work on a branch in your fork, not on `main`. Name it for the kind of change and what it does, in lower case with hyphens:
+
+- `feat/custom-context-budget`
+- `fix/approval-backslash-patterns`
+- `docs/developer-guide`
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): a type, the affected area in brackets, and a short summary in the imperative, with no full stop.
+
+```text
+feat(ui): make the session details column resizable
+fix(core): reject uncompilable workflow scripts
+```
+
+- **Types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
+- **Areas:** `core`, `ui`, `desktop`, `vscode`.
+- Add `!` after the area for a breaking change, as in `feat(desktop)!: ...`, and explain it in the body.
+- Use the body to say why the change is needed when the summary does not make it obvious.
+
+## Pull request process
+
+1. Update your branch from `upstream/main` before opening the pull request, and resolve any conflicts.
+2. Open the pull request against `main`. Say what changed and why, and link the issue it closes (`Closes #123`).
+3. Keep it to one change. Unrelated fixes belong in their own pull request, and anything not mentioned in the description will be asked about.
+4. CI runs the type check, lint, tests and a secret scan. Fix any failure, or say why it is unrelated.
+5. A maintainer reviews it. Push follow-up commits to the same branch; do not open a new pull request.
 
 ## Pull request checklist
 
