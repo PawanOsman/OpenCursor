@@ -18,6 +18,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Added
 
 - Model options: **Context budget** accepts a custom token count (for example `262144`) next to the presets, up to the model's documented window when it is known.
+### Fixed
+
+- Codebase indexing: when the editor's extension process stops unexpectedly twice within 15 minutes while the local embedding model is loaded, OpenCursor now turns local indexing off instead of loading the model again after every restart ("Extension host terminated unexpectedly 3 times"). Chat and text search keep working, Settings → Indexing says why, and switching indexing off and on again retries.
 
 ## [0.2.3] - 2026-12-06
 

@@ -11,7 +11,7 @@
 
 import * as vscode from "@opencursor/host";
 import * as path from "path";
-import { applyFileChanges, buildIndex, setIndexingEnabled, warmIndex, isIndexingEnabled, getStatus, noteUserActivity, flushIndexSave } from "./semanticIndex";
+import { applyFileChanges, buildIndex, setIndexingEnabled, warmIndex, isIndexingEnabled, getStatus, noteUserActivity, flushIndexSave, noteEmbedderShutdown, onLocalEmbeddingSuspended, resumeLocalEmbedding } from "./semanticIndex";
 import { getWorkspaceRoot, hasWorkspaceFolder } from "../context/workspaceUtils";
 import { invalidateScanCache, IGNORE_POLICY_FILES } from "./tools/fileScan";
 import type { FeatureStore } from "../stores/featureStore";
@@ -105,9 +105,24 @@ function onFs(uri: vscode.Uri, action: "up" | "del"): void {
   scheduleFlush();
 }
 
+let stopSuspendedNotice: () => void = () => {};
+
 /** Wire indexing enable flag, warm disk index, incremental sync, file watcher. */
 export function initIndexWatch(context: vscode.ExtensionContext, store: FeatureStore): void {
   featureStore = store;
+  // The crash-loop guard turned local indexing off: say so once, with the way back.
+  stopSuspendedNotice();
+  stopSuspendedNotice = onLocalEmbeddingSuspended(() => {
+    const retry = "Turn indexing back on";
+    void Promise.resolve(vscode.window.showWarningMessage(
+      "OpenCursor turned local codebase indexing off, because the extension process stopped unexpectedly twice while the local embedding model was loaded. Chat and text search still work.",
+      retry,
+    )).then((choice) => {
+      if (choice !== retry) return;
+      resumeLocalEmbedding();
+      if (hasWorkspaceFolder() && isIndexingEnabled()) void buildIndex(getWorkspaceRoot()).catch((error) => logError("index.build", error));
+    }, (error) => logError("index.suspended-notice", error));
+  });
   let lastEnabled = store.get().indexingEnabled !== false;
   setIndexingEnabled(lastEnabled);
 
@@ -151,6 +166,8 @@ export function initIndexWatch(context: vscode.ExtensionContext, store: FeatureS
       if (on === lastEnabled) return;
       lastEnabled = on;
       setIndexingEnabled(on);
+      // Switching indexing off and on again is the way back from the crash-loop guard.
+      if (on) resumeLocalEmbedding();
       if (on && hasWorkspaceFolder()) {
         const root = getWorkspaceRoot();
         void buildIndex(root).catch((error) => logError("index.enable", error, { root }));
@@ -179,6 +196,8 @@ export function initIndexWatch(context: vscode.ExtensionContext, store: FeatureS
         if (startupTimer) clearTimeout(startupTimer);
         timer = scanTimer = startupTimer = null;
         pending.clear();
+        stopSuspendedNotice();
+        noteEmbedderShutdown();
         void flushIndexSave().catch((error) => logError("index.save", error));
       },
     },

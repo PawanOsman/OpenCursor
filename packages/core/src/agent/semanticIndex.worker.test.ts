@@ -123,4 +123,50 @@ describe.skipIf(!gpuBackend)("embedding device selection", () => {
     expect((await semantic.embedQuery("cpu"))?.[3]).toBe(0);
     expect(semantic.getEmbedDevice()).toBe("cpu");
   });
+
+  describe("crash-loop guard", () => {
+    const guardFile = () => path.join(fixture, "storage", "embedder-guard.json");
+    const exists = (file: string) => fs.access(file).then(() => true, () => false);
+    // Two hosts that are gone left their "session alive" record behind.
+    const deadHosts = () => JSON.stringify({ live: { "1073741820": Date.now() - 60_000, "1073741821": Date.now() - 30_000 }, strikes: [] });
+
+    it("records a live session while the model is loaded and clears it on release", async () => {
+      expect(await semantic.embedTexts(["a"])).toHaveLength(1);
+      expect(JSON.parse(await fs.readFile(guardFile(), "utf8")).live[String(process.pid)]).toBeTypeOf("number");
+      await semantic.releaseEmbedder();
+      expect(await exists(guardFile())).toBe(false);
+    });
+
+    it("does not load the model again after two hosts died with it loaded, and says why", async () => {
+      await fs.mkdir(path.join(fixture, "storage"), { recursive: true });
+      await fs.writeFile(guardFile(), deadHosts());
+      vi.mocked(resolveRuntimeDepEntry).mockClear();
+      const notified = vi.fn();
+      const stop = semantic.onLocalEmbeddingSuspended(notified);
+      expect(await semantic.embedTexts(["a"])).toBeNull();
+      expect(await semantic.embedTexts(["b"])).toBeNull();
+      stop();
+      expect(vi.mocked(resolveRuntimeDepEntry)).not.toHaveBeenCalled();
+      expect(notified).toHaveBeenCalledTimes(1);
+      expect(semantic.isLocalEmbeddingSuspended()).toBe(true);
+      expect(semantic.getStatus(fixture).limitReason).toBe(semantic.EMBED_SUSPENDED_REASON);
+    });
+
+    it("loads the model again once the user turns indexing back on", async () => {
+      await fs.mkdir(path.join(fixture, "storage"), { recursive: true });
+      await fs.writeFile(guardFile(), deadHosts());
+      expect(await semantic.embedTexts(["a"])).toBeNull();
+      semantic.resumeLocalEmbedding();
+      expect(semantic.isLocalEmbeddingSuspended()).toBe(false);
+      expect(await semantic.embedTexts(["a"])).toHaveLength(1);
+      expect(semantic.getStatus(fixture).limitReason).toBeUndefined();
+    });
+
+    it("survives one earlier unclean end without turning indexing off", async () => {
+      await fs.mkdir(path.join(fixture, "storage"), { recursive: true });
+      await fs.writeFile(guardFile(), JSON.stringify({ live: { "1073741820": Date.now() - 60_000 }, strikes: [] }));
+      expect(await semantic.embedTexts(["a"])).toHaveLength(1);
+      expect(semantic.isLocalEmbeddingSuspended()).toBe(false);
+    });
+  });
 });

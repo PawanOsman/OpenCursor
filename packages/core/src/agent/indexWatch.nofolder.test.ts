@@ -32,6 +32,7 @@ const index = vi.hoisted(() => ({
 	warmIndex: vi.fn(async (_root: string) => undefined), buildIndex: vi.fn(async (_root: string) => undefined), setIndexingEnabled: vi.fn(),
 	isIndexingEnabled: vi.fn(() => true), applyFileChanges: vi.fn(), getStatus: vi.fn(() => ({ indexing: false })),
 	noteUserActivity: vi.fn(), flushIndexSave: vi.fn(async () => undefined),
+	noteEmbedderShutdown: vi.fn(), onLocalEmbeddingSuspended: vi.fn(() => () => {}), resumeLocalEmbedding: vi.fn(),
 }));
 vi.mock("./semanticIndex", () => index);
 vi.mock("./tools/fileScan", () => ({ invalidateScanCache: vi.fn(), IGNORE_POLICY_FILES: [] }));

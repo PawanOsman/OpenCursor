@@ -30,6 +30,7 @@ import { scanFiles, isPathExcluded } from "./tools/fileScan";
 import { Worker } from "worker_threads";
 import { importRuntimeDep, resolveRuntimeDepEntry } from "../runtimeDeps";
 import { parseAcceleratorId, readableProviderError } from "./embedAccelerators";
+import { beginNativeEmbedder, embeddingSuspended, endNativeEmbedder, resumeNativeEmbedder } from "./embedGuard";
 import type { ApiKeyPool } from "./provider/apiKeyPool";
 
 // Selectable local embedding models. Add entries here to offer more choices.
@@ -201,6 +202,7 @@ interface MetaFile {
 
 let storageDir: string | undefined;
 export function setIndexStorageDir(dir: string): void {
+  if (dir !== storageDir) localSuspended = undefined;
   storageDir = dir;
 }
 
@@ -462,9 +464,59 @@ export function getEmbedDevice(): string | null {
   return embedDevice;
 }
 
+/** Shown in Settings > Indexing while the crash-loop guard keeps the local model unloaded. */
+export const EMBED_SUSPENDED_REASON = "Local indexing is off: the editor's extension process stopped unexpectedly twice while the local embedding model was loaded. Chat and text search still work. Switch indexing off and on again to retry.";
+
+/** Local embedding is held back by the crash-loop guard (see embedGuard.ts). Read once per host, then kept in memory. */
+let localSuspended: boolean | undefined;
+const suspendedSubs = new Set<() => void>();
+
+export function isLocalEmbeddingSuspended(): boolean {
+  if (remoteCfg || !storageDir) return false;
+  return (localSuspended ??= embeddingSuspended(storageDir));
+}
+
+/** Called once per host when the guard first holds local embedding back. */
+export function onLocalEmbeddingSuspended(fn: () => void): () => void {
+  suspendedSubs.add(fn);
+  return () => suspendedSubs.delete(fn);
+}
+
+function markSuspended(): void {
+  const first = localSuspended !== true;
+  localSuspended = true;
+  if (memRoot) emitStatus(memRoot);
+  if (first) for (const fn of suspendedSubs) { try { fn(); } catch { /* a listener must not break indexing */ } }
+}
+
+/** The user chose to try the local model again. */
+export function resumeLocalEmbedding(): void {
+  if (storageDir) resumeNativeEmbedder(storageDir);
+  localSuspended = false;
+  if (memRoot) emitStatus(memRoot);
+}
+
+/** The host is shutting down: this process no longer holds a native session, so it must not count as a crash. */
+export function noteEmbedderShutdown(): void {
+  if (storageDir && extractorP) endNativeEmbedder(storageDir, false);
+}
+
+// An orderly exit (window closed, reload, quit) runs this; a native crash or an abort does not, which is the point.
+let exitHookSet = false;
+function setExitHook(): void {
+  if (exitHookSet) return;
+  exitHookSet = true;
+  process.once("exit", noteEmbedderShutdown);
+}
+
 async function getExtractor(): Promise<Embedder | null> {
   if (!storageDir) return null;
   if (!extractorP) {
+    // Record that native code is about to load; a host that dies with it loaded is noticed by the next one.
+    if (localSuspended === true || !beginNativeEmbedder(storageDir)) { markSuspended(); return null; }
+    localSuspended = false;
+    setExitHook();
+    const guardDir = storageDir;
     const m = activeModel;
     const cacheDir = path.join(storageDir, "models");
     embedderLoading = true;
@@ -489,6 +541,7 @@ async function getExtractor(): Promise<Embedder | null> {
       return ex;
     })().catch((e) => {
       console.error("[semanticIndex] embedder load failed:", e);
+      endNativeEmbedder(guardDir, false);
       extractorP = null;
       embedDevice = null;
       embedderLoading = false;
@@ -512,6 +565,8 @@ export async function releaseEmbedder(): Promise<void> {
       const ex = await p;
       await ex?.dispose();
     } catch {}
+    // Still running after the native session was torn down: the teardown is safe on this machine.
+    if (storageDir) endNativeEmbedder(storageDir, true);
     if (memRoot) emitStatus(memRoot);
   });
 }
@@ -1045,7 +1100,7 @@ export function getStatus(root: string): IndexStatus {
     runtime: backend === "local" ? "onnxruntime-node + @huggingface/transformers" : "OpenAI-compatible /embeddings",
     platform: `${process.platform}-${process.arch}`,
     vectorBytes: idx?.vecs.byteLength ?? 0,
-    limitReason: indexLimitReason,
+    limitReason: isLocalEmbeddingSuspended() ? EMBED_SUSPENDED_REASON : indexLimitReason,
   };
 }
 
@@ -1333,7 +1388,7 @@ export async function removeFile(root: string, absOrRel: string): Promise<void> 
 }
 
 async function drainPending(root: string): Promise<void> {
-  if (drainRunning || indexing || !indexingEnabled || indexingPaused) return;
+  if (drainRunning || indexing || !indexingEnabled || indexingPaused || isLocalEmbeddingSuspended()) return;
   const key = queueKey(root);
   const ups = pendingUpserts.get(key);
   const dels = pendingDeletes.get(key);
@@ -1387,6 +1442,8 @@ async function drainPending(root: string): Promise<void> {
 /** (Re)build the index incrementally. Only re-embeds changed files. No-op if disabled/busy. */
 export async function buildIndex(root: string, onProgress?: (done: number, total: number) => void): Promise<void> {
   if (!storageDir || !root || !indexingEnabled || indexingPaused) return;
+  // Nothing can be embedded: leave the stored index as it is instead of marking every file as failed.
+  if (isLocalEmbeddingSuspended()) { emitStatus(root); return; }
   const key = queueKey(root);
   // A build for the same folder is already running: nothing to add. A build or drain of
   // another folder is asked to stop (progress is saved) and this one starts when it ends.

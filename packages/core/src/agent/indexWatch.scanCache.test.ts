@@ -28,6 +28,7 @@ vi.mock("./semanticIndex", () => ({
 	warmIndex: vi.fn(async () => undefined), buildIndex: vi.fn(async () => undefined), setIndexingEnabled: vi.fn(),
 	isIndexingEnabled: vi.fn(() => false), applyFileChanges: vi.fn(), getStatus: vi.fn(() => ({ indexing: false })),
 	noteUserActivity: vi.fn(), flushIndexSave: vi.fn(async () => undefined),
+	noteEmbedderShutdown: vi.fn(), onLocalEmbeddingSuspended: vi.fn(() => () => {}), resumeLocalEmbedding: vi.fn(),
 }));
 const invalidate = vi.hoisted(() => vi.fn());
 vi.mock("./tools/fileScan", () => ({ invalidateScanCache: invalidate, IGNORE_POLICY_FILES: [] }));
