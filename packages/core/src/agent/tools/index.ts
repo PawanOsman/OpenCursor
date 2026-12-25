@@ -25,6 +25,7 @@ import { readContextTool } from "./context";
 import { goToDefinitionTool, findReferencesTool, workspaceSymbolsTool, renamePreviewTool } from "./language";
 import { workflowTool } from "./ultracode";
 import { runChecksTool, verificationTool, getGoalTool, updateGoalTool } from "./workflow";
+import { claudeMemTool, claudeMemSaveTool } from "./claudeMem";
 
 // Public surface re-exported so the rest of the app keeps importing from "./tools".
 export * from "./types";
@@ -97,6 +98,8 @@ export const TOOLS: Record<string, Tool> = {
   ListMcpResources: listMcpResourcesTool,
   SwitchMode: switchModeTool,
   Workflow: workflowTool,
+  ClaudeMem: claudeMemTool,
+  ClaudeMemSave: claudeMemSaveTool,
 };
 
 // Mutating tools (loop uses these for approval gating / serialized execution).
@@ -111,7 +114,7 @@ const PLAN_WRITE_MODES = new Set<Mode>(["plan", "agent", "debug"]);
 
 // Multitask is a coordinator: it delegates to subagents (Task), manages todos,
 // and may read/search — but it must never mutate files or the shell itself.
-const MULTITASK_BLOCKED = new Set(["StrReplace", "Write", "Delete", "EditNotebook", "Shell", "RunChecks", "WritePlan", "CallMcpTool", "FetchMcpResource"]);
+const MULTITASK_BLOCKED = new Set(["StrReplace", "Write", "Delete", "EditNotebook", "Shell", "RunChecks", "WritePlan", "CallMcpTool", "FetchMcpResource", "ClaudeMemSave"]);
 for (const name of ["WriteStdin", "BrowserNavigate", "BrowserInspect", "BrowserScreenshot", "BrowserInteract", "BrowserClose", "Computer", "Browser"]) MULTITASK_BLOCKED.add(name);
 export const MULTITASK_TOOLS = new Set(
   Object.keys(TOOLS).filter((name) => !MULTITASK_BLOCKED.has(name)),
