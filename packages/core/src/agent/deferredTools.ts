@@ -18,6 +18,7 @@ export const OPTIONAL_BUILTIN_TOOLS = new Set([
   "GoToDefinition", "FindReferences", "WorkspaceSymbols", "RenamePreview",
   "ListAgents", "SendAgentMessage", "FollowupAgent", "InterruptAgent", "WaitForAgent",
   "RunChecks", "GetVerificationEvidence", "GetGoal", "UpdateGoal", "WriteStdin", "KillShell", "ListConversations", "SendConversationMessage",
+  "ClaudeMem", "ClaudeMemSave",
 ]);
 
 export interface DeferredSchemaOptions { label?: string; thresholdChars?: number }

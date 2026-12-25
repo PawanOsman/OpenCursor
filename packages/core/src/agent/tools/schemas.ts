@@ -531,3 +531,42 @@ def({
     required: ["title", "content"],
   },
 });
+
+def({
+  name: "ClaudeMem",
+  description: "Opt-in read-only memory lookup against a local Claude-Mem worker (http://127.0.0.1:37777). Supports health probes and 3-step progressive disclosure (search -> timeline -> observations, plus recall). Requires a non-empty project name for all project-scoped actions and degrades gracefully when offline.",
+  parameters: {
+    type: "object",
+    properties: {
+      action: { type: "string", enum: ["health", "search", "semantic", "timeline", "observations", "recall"], description: "Operation to perform." },
+      project: { type: "string", description: "Required project identifier for all actions except health." },
+      query: { type: "string", description: "Search, semantic (>=3 chars), recall, or timeline query (mutually exclusive with anchor for timeline)." },
+      anchor: { type: "integer", minimum: 1, description: "Observation ID anchor for timeline (mutually exclusive with query)." },
+      ids: { type: "array", items: { type: "integer", minimum: 1 }, description: "Observation IDs for batch hydration (action='observations')." },
+      type: { type: "string", description: "Optional observation type filter for search/recall." },
+      limit: { type: "integer", minimum: 1, maximum: 100, description: "Maximum number of results to return." },
+      depth_before: { type: "integer", minimum: 1, maximum: 50, description: "Timeline entries before the anchor." },
+      depth_after: { type: "integer", minimum: 1, maximum: 50, description: "Timeline entries after the anchor." },
+      include_timeline: { type: "boolean", description: "When action='recall', also fetch chronological timeline context." },
+      worker_url: { type: "string", description: "Optional loopback worker URL override (defaults to http://127.0.0.1:37777)." },
+    },
+    required: ["action"],
+  },
+});
+
+def({
+  name: "ClaudeMemSave",
+  description: "Opt-in durable save to a local Claude-Mem worker (http://127.0.0.1:37777). Never auto-called silently: only invoke when the user asks to remember something or persist a verified decision. Redacts <private> tags and credentials before sending.",
+  parameters: {
+    type: "object",
+    properties: {
+      project: { type: "string", minLength: 1, description: "Required project identifier." },
+      text: { type: "string", minLength: 1, description: "Observation content to save (redacted pre-save)." },
+      title: { type: "string", description: "Optional short descriptive title." },
+      metadata: { type: "object", description: "Optional structured metadata (keys and values redacted recursively)." },
+      cwd: { type: "string", description: "Optional workspace path associated with the observation." },
+      worker_url: { type: "string", description: "Optional loopback worker URL override (defaults to http://127.0.0.1:37777)." },
+    },
+    required: ["project", "text"],
+  },
+});
