@@ -305,25 +305,26 @@ export function ModelsPanel({
     setFeatures({ disabledLocalModels: [...next] });
   };
 
+  const customModels = features.customModels || [];
+  const isCustom = (id: string, providerId: string) =>
+    customModels.some((m) => m.providerId === providerId && m.id === id);
   const addCustomModel = (id: string, providerId: string, kind: ModelKind) => {
     const name = id.trim();
-    if (!name) return;
-    if ((features.customModels || []).some((m) => m.id === name)) return;
+    if (!name || isCustom(name, providerId)) return;
     setFeatures({
-      customModels: [...(features.customModels || []), { id: name, name, kind, options: [], providerId }],
+      customModels: [...customModels, { id: name, name, kind, options: [], providerId }],
       // New custom models are enabled immediately (for this provider only) so they show in the picker.
       enabledModels: [...new Set([...features.enabledModels, modelRowKey({ id: name, providerId })])],
     });
   };
-  const removeCustomModel = (id: string) => {
-    setFeatures({ customModels: (features.customModels || []).filter((m) => m.id !== id) });
+  const removeCustomModel = (id: string, providerId: string) => {
+    setFeatures({ customModels: customModels.filter((m) => m.providerId !== providerId || m.id !== id) });
   };
-  const isCustom = (id: string) => (features.customModels || []).some((m) => m.id === id);
 
   const q = query.trim().toLowerCase();
   const match = (m: ModelDef) => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q);
   const localIds = new Set((features.llamacppModels || []).map((m) => m.id));
-  const customs = (features.customModels || []).filter((m) => !localIds.has(m.id));
+  const customs = customModels.filter((m) => !localIds.has(m.id));
 
   /** Compose one provider's models: catalog for its kind (popular only) + fetched + customs + per-refresh extras. */
   const modelsFor = (providerId: string, kind: ProviderKind): ModelDef[] => {
@@ -519,8 +520,8 @@ export function ModelsPanel({
           enabledFor={s.local ? localEnabled : isModelEnabled}
           onToggle={s.local ? toggleLocal : toggleModel}
           onEnableAll={s.local ? localEnableAll : enableAll}
-          isCustom={isCustom}
-          onRemove={removeCustomModel}
+          isCustom={(id) => isCustom(id, s.key)}
+          onRemove={(id) => removeCustomModel(id, s.key)}
           onAdd={s.addTarget ? (id) => addCustomModel(id, s.addTarget!.providerId, s.addTarget!.kind) : undefined}
         />
       ))}

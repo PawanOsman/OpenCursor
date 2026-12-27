@@ -15,6 +15,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings → Models** now lets you add the same model ID to multiple providers. Removing a manual entry only affects the selected provider.
+
 ## [0.2.4] - 2026-12-23
 
 ### Added
