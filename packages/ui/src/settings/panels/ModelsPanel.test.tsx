@@ -193,6 +193,44 @@ describe("current catalog in the actual Models panel", () => {
     expect(container.querySelectorAll(".model-row")).toHaveLength(2);
   });
 
+  it.each(["deepseek-v4.1-flash-1214", "glm-5.4"])("scopes manual %s rows to each compatible provider", (id) => {
+    const providers: ProviderConfig[] = ["a", "b"].map(name => ({
+      id: name, name, kind: "openai", baseUrl: `https://${name}.example.com/v1`, hasKey: true,
+    }));
+    act(() => root.render(<Harness key="manual" providers={providers} />));
+    for (const name of ["a", "b"]) {
+      const card = cardFor(name);
+      act(() => card.querySelector<HTMLElement>(".fc-head")!.click());
+      const input = card.querySelector<HTMLInputElement>(".add-model-row input")!;
+      const add = card.querySelector<HTMLButtonElement>(".add-model-row button")!;
+      for (const value of [id, ` ${id} `]) {
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        act(() => add.click());
+      }
+      expect(toggle(name, id).checked).toBe(true);
+    }
+    expect(saved).toHaveBeenCalledTimes(2);
+    act(() => rowFor("a", id).querySelector<HTMLButtonElement>('[title="Remove model"]')!.click());
+    expect(cardFor("a").querySelector(".model-row")).toBeNull();
+    expect(toggle("b", id).checked).toBe(true);
+    expect(rowFor("b", id).querySelector(".badge-tag")?.textContent).toBe("custom");
+  });
+
+  it("does not mark a discovered model as manual on a different provider", () => {
+    const id = "shared-model";
+    const model = { id, name: id, kind: "openai" as const };
+    const customModels = [{ ...model, providerId: "popular:openai" }];
+    const modelList = [{ ...model, providerId: "popular:deepseek", kind: "deepseek" as const }];
+    act(() => root.render(<Harness key="discovered" customModels={customModels} modelList={modelList} />));
+    search(id);
+    expect(rowFor("OpenAI", id).querySelector('[title="Remove model"]')).not.toBeNull();
+    expect(rowFor("DeepSeek", id).querySelector('[title="Remove model"]')).toBeNull();
+    expect(rowFor("DeepSeek", id).querySelector(".badge-tag")).toBeNull();
+  });
+
   it("keeps Antigravity custom entries advertised and scoped to the account provider", () => {
     const oauthStatus: OAuthStatus = { accounts: [{ id: "google", kind: "antigravity" }], errors: {} };
     const customModels: ModelDef[] = [
